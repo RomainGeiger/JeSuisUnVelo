@@ -82,3 +82,10 @@ class StationStatus:
     def is_almost_full(self, threshold: int) -> bool:
         """True si la station est en service et sous le seuil de places libres."""
         return not self.is_out_of_service and self.docks <= threshold
+
+@dataclass(frozen=True)
+class StatusSnapshot:
+    """État de toutes les stations à un instant donné."""
+
+    last_updated: datetime  # heure des données côté serveur (fuseau Europe/Paris)
+    statuses: list[StationStatus]
