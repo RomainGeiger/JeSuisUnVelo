@@ -1,0 +1,6 @@
+{"ttl": 0, "version": "2.3", "last_updated": 1795653300,
+ "data": {"en": {"feeds": [
+  {"name": "station_information", "url": "https://test.invalid/station_information.json"},
+  {"name": "vehicle_types", "url": "https://test.invalid/vehicle_types.json"},
+  {"name": "station_status", "url": "https://test.invalid/station_status.json"},
+  {"name": "system_information", "url": "https://test.invalid/system_information.json"}]}}}
