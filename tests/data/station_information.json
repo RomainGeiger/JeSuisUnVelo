@@ -1,4 +1,0 @@
-{"last_updated": 1795653300, "version": "2.3", "data": {"stations": [
- {"station_id": "42", "name": "Vauban", "lat": 50.63, "lon": 3.05, "capacity": 20},
- {"station_id": "43", "name": "Gare Lille Flandres", "lat": 50.636, "lon": 3.07, "capacity": 40},
- {"station_id": "44", "name": "Gare Lille Europe", "lat": 50.639, "lon": 3.075}]}}

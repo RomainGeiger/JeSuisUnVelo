@@ -1,5 +1,0 @@
-{"last_updated": 1795673703, "version": "2.3", "data": {"stations": [
- {"station_id": "42", "num_bikes_available": 3, "num_docks_available": 17, "is_installed": true, "is_renting": true, "is_returning": true, "last_reported": 1795673622},
- {"station_id": "43", "num_bikes_available": 0, "num_docks_available": 40, "is_installed": true, "is_renting": true, "is_returning": true, "last_reported": 1795673610},
- {"station_id": "44", "num_bikes_available": 7, "num_docks_available": 7, "is_installed": true, "is_renting": false, "is_returning": false, "last_reported": 1795659446},
- {"station_id": "99", "num_bikes_available": "oops", "num_docks_available": 1, "is_installed": true, "is_renting": true, "is_returning": true}]}}
