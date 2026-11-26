@@ -2,13 +2,67 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from collections.abc import Sequence
+from datetime import datetime
+
+from .config import default_config_path, load_config, write_default_config
+from .errors import NetworkError, VeloError
+from .gbfs import download_static_files
+from .logger import setup_logging
+from .models import NetworkConfig
+
+logger = logging.getLogger("velo.cli")
+
+
+def prepare() -> NetworkConfig:
+    """Charge et valide config.yaml, puis active la journalisation.
+
+    Chaque commande (sauf init) commence par `cfg = prepare()`.
+    """
+    cfg = load_config()
+    setup_logging(cfg.logging_level, cfg.data_folder / "velo.log")
+    return cfg
 
 
 def _not_implemented_handler(args: argparse.Namespace) -> int:
     """Gestionnaire temporaire avant branchement des modules metiers."""
     print(f"Commande '{args.command}' prete (en attente d'implementation).")
+    return 0
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    """velo init : crée la config et le dossier de données, puis télécharge les 3 fichiers."""
+    path = default_config_path()
+    if path.exists() and not args.force:
+        print(f"Configuration déjà existante (conservée) : {path}")
+    else:
+        write_default_config(path, force=args.force)
+        print(f"Configuration créée : {path}")
+
+    cfg = load_config(path)
+    setup_logging(cfg.logging_level, cfg.data_folder / "velo.log")
+    cfg.network_dir.mkdir(parents=True, exist_ok=True)
+    print(f"Dossier de données créé : {cfg.data_folder}")
+
+    try:
+        nb_stations = download_static_files(cfg)
+    except NetworkError as exc:
+        # Pas d'échec : la config et les dossiers sont créés, on prévient juste l'utilisateur
+        logger.warning("Connexion à %s impossible : %s", cfg.name, exc)
+        print("Relancez `velo refresh` quand le réseau sera disponible.")
+        return 0
+    print(f"Connexion à {cfg.name} : OK ({nb_stations} stations)")
+    return 0
+
+
+def _cmd_refresh(args: argparse.Namespace) -> int:
+    """velo refresh : retélécharge les 3 fichiers rares."""
+    cfg = prepare()
+    nb_stations = download_static_files(cfg)
+    date = datetime.now().strftime("%d/%m/%Y à %H:%M")
+    print(f"Fichiers mis à jour le {date} : {nb_stations} stations enregistrées.")
     return 0
 
 
@@ -34,14 +88,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Ecrase le fichier config.yaml s'il existe deja.",
     )
-    p_init.set_defaults(func=_not_implemented_handler)
+    p_init.set_defaults(func=_cmd_init)
 
     # 2. velo refresh
     p_refresh = subparsers.add_parser(
         "refresh",
         help="Met a jour les fichiers statiques du reseau (stations, types de velos).",
     )
-    p_refresh.set_defaults(func=_not_implemented_handler)
+    p_refresh.set_defaults(func=_cmd_refresh)
 
     # 3. velo status
     p_status = subparsers.add_parser(
@@ -219,14 +273,29 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _report_error(message: str) -> None:
+    """Affiche une erreur à l'utilisateur (et la journalise si le logging est configuré)."""
+    if logging.getLogger("velo").handlers:
+        logger.error("%s", message)
+    else:
+        # Le logging n'est pas encore configuré (ex : config.yaml invalide)
+        print(f"ERROR: {message}", file=sys.stderr)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Point d'entree principal declare dans pyproject.toml."""
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except Exception as exc:  # noqa: BLE001
-        print(f"Erreur : {exc}", file=sys.stderr)
+    except VeloError as exc:
+        _report_error(str(exc))  # message clair, jamais de trace
+        return 1
+    except KeyboardInterrupt:
+        print("Interrompu.", file=sys.stderr)
+        return 130
+    except Exception as exc:
+        _report_error(f"Erreur inattendue : {exc}")
         return 1
 
 
