@@ -134,6 +134,24 @@ def test_out_of_service_station_never_listed_twice(
     assert broken == {"5", "6"}
     assert broken.isdisjoint(others)
 
+def test_alert_categories_are_exclusive() -> None:
+    # 1 vélo et 1 place avec des seuils de 2 : presque vide ET presque pleine.
+    statuses = [
+        make_status("1", bikes=1, docks=1),
+        make_status("2", bikes=5, docks=0),
+        make_status("3", bikes=0, docks=0, installed=False),
+    ]
+    alerts = compute_alerts(statuses, low_bikes=2, low_docks=2)
+    assert [s.station_id for s in alerts.almost_empty] == ["1"]  # priorité à « vide »
+    assert [s.station_id for s in alerts.almost_full] == ["2"]
+    assert [s.station_id for s in alerts.out_of_service] == ["3"]
+    listed = [
+        s.station_id
+        for group in (alerts.out_of_service, alerts.almost_empty, alerts.almost_full)
+        for s in group
+    ]
+    assert len(listed) == len(set(listed))  # aucune station en double
+
 
 def test_alerts_none() -> None:
     alerts = compute_alerts([make_status("1", 10, 10)], low_bikes=2, low_docks=2)

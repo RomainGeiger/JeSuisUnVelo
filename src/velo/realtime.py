@@ -125,8 +125,12 @@ def compute_alerts(
 ) -> Alerts:
     """Classe les stations en hors service / vide ou presque / pleine ou presque.
 
-    Une station hors service n'apparaît jamais dans les deux autres catégories.
-    Chaque liste est triée par numéro de station.
+    Les trois catégories sont exclusives : une station n'apparaît que dans une
+    seule. Ordre de priorité : hors service, puis vide ou presque, puis pleine
+    ou presque. Une station hors service n'est donc jamais comptée une seconde
+    fois, et une petite station à la fois presque vide et presque pleine est
+    classée « vide ou presque » (manquer de vélos est plus gênant pour un usager
+    que manquer de places). Chaque liste est triée par numéro de station.
     """
     out_of_service: list[StationStatus] = []
     almost_empty: list[StationStatus] = []
@@ -134,10 +138,9 @@ def compute_alerts(
     for status in statuses:
         if status.is_out_of_service:
             out_of_service.append(status)
-            continue
-        if status.is_almost_empty(low_bikes):
+        elif status.is_almost_empty(low_bikes):
             almost_empty.append(status)
-        if status.is_almost_full(low_docks):
+        elif status.is_almost_full(low_docks):
             almost_full.append(status)
     key = lambda s: _id_sort_key(s.station_id)  # noqa: E731
     return Alerts(
