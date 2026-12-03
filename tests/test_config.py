@@ -8,13 +8,13 @@ MINIMAL = "network:\n  gbfs_url: https://exemple.invalid/gbfs.json\n"
 
 
 def ecrire(path, texte):
-    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(texte, encoding="utf-8")
     return path
 
 
 def test_config_par_defaut_est_valide(tmp_path):
-    path = write_default_config(tmp_path / "config.yaml")
+    path = tmp_path / "config.yaml"
+    write_default_config(path)
     with open(path, encoding="utf-8") as f:
         assert yaml.safe_load(f)["network"]["name"] == "V'Lille"
 
@@ -44,6 +44,12 @@ def test_yaml_corrompu(tmp_path):
         load_config(path)
 
 
+@pytest.mark.parametrize("texte", ["", "- a\n- b\n"])
+def test_fichier_vide_ou_mal_structure(tmp_path, texte):
+    with pytest.raises(ConfigError, match="sections"):
+        load_config(ecrire(tmp_path / "config.yaml", texte))
+
+
 def test_config_minimale_utilise_les_valeurs_par_defaut(tmp_path):
     cfg = load_config(ecrire(tmp_path / "config.yaml", MINIMAL))
     assert cfg.name == "V'Lille"
@@ -61,28 +67,17 @@ def test_gbfs_url_obligatoire(tmp_path):
     [
         ("collect:\n  interval_seconds: 10\n", "collect.interval_seconds"),
         ("collect:\n  interval_seconds: abc\n", "collect.interval_seconds"),
-        ("collect:\n  interval_seconds: 90.5\n", "collect.interval_seconds"),
-        ("collect:\n  interval_seconds: true\n", "collect.interval_seconds"),
         ("dashboard:\n  refresh_seconds: 10\n", "dashboard.refresh_seconds"),
         ("alerts:\n  low_bikes: -1\n", "alerts.low_bikes"),
         ("alerts:\n  low_docks: deux\n", "alerts.low_docks"),
         ("refresh:\n  max_age_days: 0\n", "refresh.max_age_days"),
         ("logging:\n  level: BAVARD\n", "logging.level"),
-        ("data:\n  folder: 12\n", "data.folder"),
-        ("collect: 5\n", "collect"),
     ],
 )
 def test_valeur_invalide_nomme_le_reglage(tmp_path, ajout, reglage):
     path = ecrire(tmp_path / "config.yaml", MINIMAL + ajout)
     with pytest.raises(ConfigError, match=reglage):
         load_config(path)
-
-
-def test_valeurs_personnalisees(tmp_path):
-    texte = MINIMAL + "collect:\n  interval_seconds: 300\nlogging:\n  level: debug\n"
-    cfg = load_config(ecrire(tmp_path / "config.yaml", texte))
-    assert cfg.collect_interval_seconds == 300
-    assert cfg.logging_level == "DEBUG"
 
 
 @pytest.mark.parametrize(

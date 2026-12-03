@@ -15,8 +15,7 @@ Pour développer : `uv sync`, puis `uv run pytest`, `uv run ruff check .` et `uv
 
 ## Configuration (`config.yaml`)
 
-`velo init` crée `~/.config/velo/config.yaml` (la variable d'environnement `VELO_CONFIG` permet d'utiliser un autre
-chemin). Le fichier est validé au démarrage de **chaque** commande : une valeur invalide produit un message qui nomme le
+`velo init` crée `~/.config/velo/config.yaml`. Le fichier est validé au démarrage de **chaque** commande : une valeur invalide produit un message qui nomme le
 réglage fautif (ex. `Réglage 'collect.interval_seconds' invalide : doit être >= 60`).
 
 | Réglage | Défaut | Contrainte |
@@ -28,13 +27,14 @@ réglage fautif (ex. `Réglage 'collect.interval_seconds' invalide : doit être 
 | `collect.interval_seconds` | 120 | entier >= 60 |
 | `alerts.low_bikes` / `alerts.low_docks` | 2 / 2 | entier >= 0 |
 | `dashboard.refresh_seconds` | 60 | entier >= 60 |
-| `logging.level` | `INFO` | DEBUG, INFO, WARNING, ERROR, CRITICAL |
+| `logging.level` | `INFO` | DEBUG, INFO, WARNING, ERROR ou CRITICAL (en majuscules) |
 
 Priorité appliquée partout : **option de la commande > `config.yaml` > valeur par défaut du code**
 (`config.resolve_param`). Seule l'URL de `gbfs.json` est lue dans la configuration ; les autres URLs sont découvertes
 dans ce manifeste.
 
-Les messages techniques sont écrits avec `logging` sur la console (stderr) et dans `<data.folder>/velo.log`.
+La configuration est validée avec `pydantic`. Les messages techniques sont écrits avec `logging` sur la console
+(stderr) et dans `<data.folder>/velo.log`.
 
 ## Commandes
 
@@ -65,7 +65,6 @@ Le manifeste de V'Lille ne publie que la langue `en` : `discover_feeds` essaie l
 sur la première langue disponible.
 
 ### Dates
-Les timestamps GBFS (secondes Unix) sont convertis en heure locale `Europe/Paris` (module `zoneinfo`, `tzdata`
-fournit les fuseaux sous Windows).
+Les timestamps GBFS (secondes Unix) sont convertis en heure locale de la machine, avec le décalage horaire.
 
 <!-- TODO (équipe) : expressions régulières de `station search`, seuil de détection des périodes -->
