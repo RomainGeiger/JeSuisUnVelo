@@ -45,8 +45,8 @@ def render_warning(message: str) -> Text:
 def render_stale_warning(max_age_days: int) -> Text:
     """Avertissement : les fichiers statiques sont trop anciens."""
     return render_warning(
-        f"les données du réseau datent de plus de {max_age_days} jours. "
-        "Lance `velo refresh` pour les mettre à jour."
+        f"les données du réseau datent de plus de {max_age_days} jours.\n"
+        "Mets-les à jour avec : velo refresh"
     )
 
 

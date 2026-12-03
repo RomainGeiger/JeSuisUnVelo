@@ -5,6 +5,8 @@ import argparse
 import sys
 from collections.abc import Sequence
 
+from .commands import cmd_alerts, cmd_favorites, cmd_station, cmd_status
+
 
 def _not_implemented_handler(args: argparse.Namespace) -> int:
     """Gestionnaire temporaire avant branchement des modules metiers."""
@@ -48,7 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
         "status",
         help="Affiche le resume de l'etat du reseau en temps reel.",
     )
-    p_status.set_defaults(func=_not_implemented_handler)
+    p_status.set_defaults(func=cmd_status)
 
     # 4. velo station (search <texte> | list)
     p_station = subparsers.add_parser(
@@ -65,29 +67,29 @@ def build_parser() -> argparse.ArgumentParser:
         help="Cherche une station par expression reguliere sur son nom.",
     )
     p_station_search.add_argument("text", help="Texte ou motif regex a rechercher.")
-    p_station_search.set_defaults(func=_not_implemented_handler)
+    p_station_search.set_defaults(func=cmd_station)
 
     p_station_list = station_sub.add_parser(
         "list",
         help="Liste toutes les stations du reseau.",
     )
-    p_station_list.set_defaults(func=_not_implemented_handler)
+    p_station_list.set_defaults(func=cmd_station)
 
     # 5. velo favorites [add <id> | remove <id>]
     p_fav = subparsers.add_parser(
         "favorites",
         help="Affiche ou gere les stations favorites (10 maximum).",
     )
-    p_fav.set_defaults(func=_not_implemented_handler, fav_action="list")
+    p_fav.set_defaults(func=cmd_favorites, fav_action="list")
     fav_sub = p_fav.add_subparsers(dest="fav_action", metavar="ACTION")
 
     p_fav_add = fav_sub.add_parser("add", help="Ajoute une station aux favoris.")
     p_fav_add.add_argument("station_id", help="Identifiant de la station.")
-    p_fav_add.set_defaults(func=_not_implemented_handler)
+    p_fav_add.set_defaults(func=cmd_favorites)
 
     p_fav_remove = fav_sub.add_parser("remove", help="Retire une station des favoris.")
     p_fav_remove.add_argument("station_id", help="Identifiant de la station.")
-    p_fav_remove.set_defaults(func=_not_implemented_handler)
+    p_fav_remove.set_defaults(func=cmd_favorites)
 
     # 6. velo alerts [--low-bikes N] [--low-docks N]
     p_alerts = subparsers.add_parser(
@@ -108,7 +110,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="Seuil de places libres (remplace config.yaml).",
     )
-    p_alerts.set_defaults(func=_not_implemented_handler)
+    p_alerts.set_defaults(func=cmd_alerts)
 
     # 7. velo dashboard [--refresh SECONDES]
     p_dash = subparsers.add_parser(
