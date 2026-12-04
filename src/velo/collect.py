@@ -1,55 +1,59 @@
 """Collecte périodique de l'état des stations vers les fichiers CSV."""
 
-from __future__ import annotations
-
 import argparse
 import logging
 import re
 import time
-from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from .config import DEFAUT, prepare, resolve_param
 from .errors import UserError, VeloError
 from .gbfs import fetch_live_status
-from .models import StatusSnapshot
 from .storage import append_snapshot
 
 logger = logging.getLogger("velo.collect")
-
-FetchSnapshot = Callable[[], StatusSnapshot]
 
 
 def parse_duration(text: str) -> timedelta:
     """Convertit une durée comme `3h`, `45m`, `90s` ou `1h30m` en `timedelta`."""
     match = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", text.strip().lower())
-    hours, minutes, seconds = (
-        (int(g or 0) for g in match.groups()) if match else (0, 0, 0)
-    )
+    error_message = f"Durée invalide « {text} » (exemples attendus : 3h, 45m, 1h30m)."
+    if not match:
+        raise UserError(error_message)
+    hours = int(match.group(1) or 0)
+    minutes = int(match.group(2) or 0)
+    seconds = int(match.group(3) or 0)
     delta = timedelta(hours=hours, minutes=minutes, seconds=seconds)
     if not delta:
-        raise UserError(
-            f"Durée invalide « {text} » (exemples attendus : 3h, 45m, 1h30m)."
-        )
+        raise UserError(error_message)
     return delta
+
+
+def _local_now() -> datetime:
+    return datetime.now().astimezone()
 
 
 def collect(
     history_dir: Path,
-    fetch_snapshot: FetchSnapshot,
+    fetch_snapshot,
     interval: int,
     duration: str | None = None,
     until: str | None = None,
     once: bool = False,
-    sleep: Callable[[float], None] = time.sleep,
-    now_func: Callable[[], datetime] = lambda: datetime.now().astimezone(),
+    sleep=None,
+    now_func=None,
 ) -> int:
     """Exécute la boucle de collecte jusqu'à l'échéance demandée ou Ctrl+C."""
     if interval < 60:
         raise UserError(
             f"Intervalle invalide ({interval} s) : le minimum autorisé est 60 secondes."
         )
+
+    if sleep is None:
+        sleep = time.sleep
+    if now_func is None:
+        now_func = _local_now
 
     deadline: datetime | None = None
     if duration is not None:
@@ -95,8 +99,9 @@ def collect(
     finally:
         print(f"Bilan de la collecte : {len(times)} relevé(s)")
         if times:
-            print(f"  Début : {times[0]:%d/%m/%Y %H:%M:%S}")
-            print(f"  Fin   : {times[-1]:%d/%m/%Y %H:%M:%S}")
+            date_format = "%d/%m/%Y %H:%M:%S"
+            print(f"  Début : {times[0].strftime(date_format)}")
+            print(f"  Fin   : {times[-1].strftime(date_format)}")
     return len(times)
 
 

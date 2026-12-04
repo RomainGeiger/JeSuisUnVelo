@@ -16,7 +16,15 @@ def test_discover_feeds_repli_si_langue_absente():
     assert len(feeds) == 4
 
 
-@pytest.mark.parametrize("manifest", [{}, {"data": {}, "last_updated": 1}, {"data": {"en": {}}, "last_updated": 1}])
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        {},
+        {"data": {}, "last_updated": 1},
+        {"data": {"en": {}}, "last_updated": 1},
+        {"data": [], "last_updated": 1},
+    ],
+)
 def test_discover_feeds_manifeste_invalide(manifest):
     with pytest.raises(DataError):
         gbfs.discover_feeds(manifest)

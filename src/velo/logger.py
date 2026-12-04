@@ -1,7 +1,5 @@
 """Configuration de la journalisation vers la console et le fichier de log."""
 
-from __future__ import annotations
-
 import logging
 from pathlib import Path
 

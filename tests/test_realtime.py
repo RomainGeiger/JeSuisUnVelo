@@ -1,7 +1,5 @@
 """Tests de velo.realtime sur de petits jeux de données écrits à la main."""
 
-from __future__ import annotations
-
 import os
 from datetime import datetime, timedelta
 from pathlib import Path

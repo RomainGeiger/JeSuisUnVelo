@@ -1,11 +1,7 @@
 """Calculs temps réel : état global du réseau, alertes et recherche de stations."""
 
-from __future__ import annotations
-
 import re
 import unicodedata
-from collections.abc import Iterable
-from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -17,16 +13,18 @@ class InvalidPatternError(UserError):
     """Expression régulière invalide fournie à `velo station search`."""
 
 
-@dataclass(frozen=True)
 class NetworkSummary:
     """Indicateurs agrégés de l'état du réseau."""
 
-    in_service: int
-    out_of_service: int
-    empty: int
-    full: int
-    bikes: int
-    docks: int
+    def __init__(
+        self, in_service: int, out_of_service: int, empty: int, full: int, bikes: int, docks: int
+    ) -> None:
+        self.in_service = in_service
+        self.out_of_service = out_of_service
+        self.empty = empty
+        self.full = full
+        self.bikes = bikes
+        self.docks = docks
 
     @property
     def total_stations(self) -> int:
@@ -38,7 +36,7 @@ class NetworkSummary:
         return self.bikes / total * 100 if total else 0.0
 
 
-def compute_network_summary(statuses: Iterable[StationStatus]) -> NetworkSummary:
+def compute_network_summary(statuses: list[StationStatus]) -> NetworkSummary:
     """Calcule les compteurs globaux sur les stations en service."""
     statuses = list(statuses)
     in_service = [s for s in statuses if not s.is_out_of_service]
@@ -53,7 +51,7 @@ def compute_network_summary(statuses: Iterable[StationStatus]) -> NetworkSummary
 
 
 def stale_static_files(
-    paths: Iterable[Path],
+    paths: list[Path],
     max_age_days: int,
     now: datetime | None = None,
 ) -> list[Path]:
@@ -71,13 +69,18 @@ def stale_static_files(
     return stale
 
 
-@dataclass(frozen=True)
 class Alerts:
     """Stations en alerte réparties en catégories exclusives."""
 
-    out_of_service: list[StationStatus] = field(default_factory=list)
-    almost_empty: list[StationStatus] = field(default_factory=list)
-    almost_full: list[StationStatus] = field(default_factory=list)
+    def __init__(
+        self,
+        out_of_service: list[StationStatus] | None = None,
+        almost_empty: list[StationStatus] | None = None,
+        almost_full: list[StationStatus] | None = None,
+    ) -> None:
+        self.out_of_service = out_of_service if out_of_service is not None else []
+        self.almost_empty = almost_empty if almost_empty is not None else []
+        self.almost_full = almost_full if almost_full is not None else []
 
     @property
     def is_empty(self) -> bool:
@@ -85,7 +88,7 @@ class Alerts:
 
 
 def compute_alerts(
-    statuses: Iterable[StationStatus],
+    statuses: list[StationStatus],
     low_bikes: int,
     low_docks: int,
 ) -> Alerts:
@@ -119,12 +122,12 @@ def _id_sort_key(station_id: str) -> tuple[int, int, str]:
     return (1, 0, station_id)
 
 
-def list_stations(stations: Iterable[Station]) -> list[Station]:
+def list_stations(stations: list[Station]) -> list[Station]:
     """Trie les stations par identifiant numérique croissant."""
     return sorted(stations, key=lambda s: _id_sort_key(s.station_id))
 
 
-def search_stations(stations: Iterable[Station], pattern: str) -> list[Station]:
+def search_stations(stations: list[Station], pattern: str) -> list[Station]:
     """Recherche les stations par expression régulière insensible à la casse et aux accents."""
     try:
         regex = re.compile(strip_accents(pattern), re.IGNORECASE)

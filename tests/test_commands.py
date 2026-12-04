@@ -1,7 +1,5 @@
 """Tests de bout en bout des commandes status, station, favorites et alerts."""
 
-from __future__ import annotations
-
 import os
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -106,7 +104,7 @@ def test_station_list(env_reseau: NetworkConfig, capsys) -> None:
 def test_favorites_without_subcommand_is_list() -> None:
     args = build_parser().parse_args(["favorites"])
     assert args.func is commands.cmd_favorites
-    assert (getattr(args, "fav_action", None) or "list") == "list"
+    assert (args.fav_action or "list") == "list"
 
 
 def test_favorites_empty_explains_and_needs_no_network(

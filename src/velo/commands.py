@@ -1,7 +1,5 @@
 """Gestionnaires des commandes init, refresh, status, station, favorites et alerts."""
 
-from __future__ import annotations
-
 import argparse
 import logging
 from datetime import datetime
@@ -115,12 +113,12 @@ def cmd_favorites(args: argparse.Namespace) -> int:
     cfg = config.prepare()
     path = favorites_path(cfg.network_dir)
     console = Console()
-    action = getattr(args, "fav_action", None) or "list"
+    action = args.fav_action or "list"
 
     if action == "add":
         stations = load_cached_stations(cfg)
         known = {station.station_id: station.name for station in stations}
-        add_favorite(path, args.station_id, known.keys())
+        add_favorite(path, args.station_id, set(known))
         station_id = args.station_id.strip()
         console.print(
             f"Station {station_id} ({known[station_id]}) ajoutée aux favoris.",

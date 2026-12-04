@@ -1,11 +1,8 @@
 """Rendu Rich dans le terminal (découplé des calculs et réutilisable par dashboard)."""
 
-from __future__ import annotations
-
-from collections.abc import Mapping, Sequence
 from datetime import datetime
 
-from rich.console import Group, RenderableType
+from rich.console import Group
 from rich.table import Table
 from rich.text import Text
 
@@ -43,7 +40,7 @@ def render_stale_warning(max_age_days: int) -> Text:
 
 def render_status(
     network_name: str, updated_at: datetime, summary: NetworkSummary
-) -> RenderableType:
+) -> Group:
     """Construit l'affichage de `velo status`."""
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="bold", no_wrap=True)
@@ -75,7 +72,7 @@ def render_status(
     return Group(render_header(network_name, "données", updated_at), grid)
 
 
-def render_stations(stations: Sequence[Station]) -> RenderableType:
+def render_stations(stations: list[Station]) -> Table | Text:
     """Construit le tableau des stations pour `velo station list` et `search`."""
     if not stations:
         return Text("Aucune station ne correspond.", style="yellow")
@@ -106,9 +103,9 @@ def _state_label(status: StationStatus) -> Text:
 
 
 def render_favorites(
-    rows: Sequence[FavoriteRow],
-    previous: Mapping[str, StationStatus] | None = None,
-) -> RenderableType:
+    rows: list[FavoriteRow],
+    previous: dict[str, StationStatus] | None = None,
+) -> Table | Text:
     """Construit le tableau des stations favorites (avec delta optionnel pour dashboard)."""
     if not rows:
         return Text(
@@ -143,14 +140,14 @@ def render_favorites(
     return table
 
 
-def _station_label(station_id: str, names: Mapping[str, str]) -> str:
+def _station_label(station_id: str, names: dict[str, str]) -> str:
     name = names.get(station_id)
     return f"{station_id} {name}" if name else station_id
 
 
 def _alert_line(
-    statuses: Sequence[StationStatus],
-    names: Mapping[str, str],
+    statuses: list[StationStatus],
+    names: dict[str, str],
     detail: str | None,
 ) -> Text:
     line = Text()
@@ -170,8 +167,8 @@ def render_alerts(
     network_name: str,
     updated_at: datetime,
     alerts: Alerts,
-    names: Mapping[str, str],
-) -> RenderableType:
+    names: dict[str, str],
+) -> Group:
     """Construit l'affichage des alertes classées par catégorie."""
     header = render_header(network_name, "alertes", updated_at)
     if alerts.is_empty:

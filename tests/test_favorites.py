@@ -1,7 +1,5 @@
 """Tests de velo.favorites sur de petits jeux de données écrits à la main."""
 
-from __future__ import annotations
-
 from datetime import datetime
 from pathlib import Path
 

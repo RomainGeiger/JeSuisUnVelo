@@ -1,10 +1,7 @@
 """Lecture et écriture des relevés historiques au format CSV quotidien."""
 
-from __future__ import annotations
-
 import csv
 import logging
-from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
@@ -35,21 +32,23 @@ def append_snapshot(
     """Ajoute un relevé complet dans le fichier CSV `AAAA-MM-JJ.csv` du jour local."""
     history_dir.mkdir(parents=True, exist_ok=True)
     local_time = snap_time.astimezone()
-    path = history_dir / f"{local_time:%Y-%m-%d}.csv"
+    date = local_time.strftime("%Y-%m-%d")
+    path = history_dir / f"{date}.csv"
     new_file = not path.exists() or path.stat().st_size == 0
     with path.open("a", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         if new_file:
             writer.writerow(CSV_HEADER)
         for s in statuses:
-            flags = (s.is_installed, s.is_renting, s.is_returning)
             writer.writerow(
                 [
                     _iso(local_time),
                     s.station_id,
                     s.bikes,
                     s.docks,
-                    *(str(v).lower() for v in flags),
+                    str(s.is_installed).lower(),
+                    str(s.is_renting).lower(),
+                    str(s.is_returning).lower(),
                     _iso(s.last_reported),
                 ]
             )
@@ -79,26 +78,31 @@ def list_csv_files(history_dir: Path) -> list[Path]:
     return sorted(history_dir.glob("????-??-??.csv"))
 
 
-def read_csv_file(path: Path) -> Iterator[StationStatus]:
+def read_csv_file(path: Path) -> list[StationStatus]:
     """Lit un fichier CSV en journalisant et ignorant les lignes mal formées."""
+    statuses: list[StationStatus] = []
     try:
         with path.open(encoding="utf-8", errors="replace", newline="") as f:
             reader = csv.DictReader(f)
-            if not set(CSV_HEADER) <= set(reader.fieldnames or []):
+            fieldnames = reader.fieldnames or []
+            if not all(name in fieldnames for name in CSV_HEADER):
                 logger.warning("En-tête invalide dans %s : fichier ignoré.", path)
-                return
+                return []
             for row in reader:
                 try:
-                    yield _row_to_status(row)
+                    statuses.append(_row_to_status(row))
                 except (ValueError, KeyError, TypeError, AttributeError) as exc:
                     logger.warning(
                         "%s ligne %d ignorée : %s", path.name, reader.line_num, exc
                     )
     except (OSError, csv.Error) as exc:
         logger.warning("Lecture impossible de %s : %s", path, exc)
+    return statuses
 
 
-def read_snapshots(history_dir: Path) -> Iterator[StationStatus]:
-    """Parcourt l'ensemble des relevés CSV d'un dossier d'historique."""
+def read_snapshots(history_dir: Path) -> list[StationStatus]:
+    """Lit l'ensemble des relevés CSV d'un dossier d'historique."""
+    snapshots: list[StationStatus] = []
     for path in list_csv_files(history_dir):
-        yield from read_csv_file(path)
+        snapshots.extend(read_csv_file(path))
+    return snapshots

@@ -1,7 +1,5 @@
 """Tests de la couche CSV (`storage`), de `collect`, de `history` et de la syntaxe `query`."""
 
-from __future__ import annotations
-
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 

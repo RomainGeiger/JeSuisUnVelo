@@ -1,7 +1,5 @@
 """Lecture, validation Pydantic et écriture de config.yaml."""
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import Literal
 
