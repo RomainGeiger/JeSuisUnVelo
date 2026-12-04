@@ -1,13 +1,4 @@
-# src/velo/display.py
-"""Affichage terminal (Rich) : aucun calcul, uniquement de la mise en forme.
-
-Chaque fonction `render_*` retourne un élément Rich (table, texte ou groupe).
-La CLI l'affiche avec `Console.print`, et le tableau de bord peut l'assembler
-avec d'autres éléments dans un même écran.
-
-Les noms de stations sont toujours insérés via `Text` (et non via du balisage
-Rich) : un nom contenant des crochets ne peut donc pas casser l'affichage.
-"""
+"""Rendu Rich dans le terminal (découplé des calculs et réutilisable par dashboard)."""
 
 from __future__ import annotations
 
@@ -26,39 +17,34 @@ DATE_FORMAT = "%d/%m/%Y à %H:%M"
 
 
 def format_datetime(value: datetime) -> str:
-    """Formate une date comme dans l'énoncé : 16/11/2026 à 12:05."""
+    """Formate une date au format `JJ/MM/AAAA à HH:MM`."""
     return value.strftime(DATE_FORMAT)
 
 
 def render_header(network_name: str, label: str, updated_at: datetime) -> Text:
-    """En-tête commun : « V'Lille - données du 16/11/2026 à 12:05 »."""
+    """Construit l'en-tête avec le nom du réseau et l'horodatage des données."""
     return Text(
         f"{network_name} - {label} du {format_datetime(updated_at)}", style="bold"
     )
 
 
 def render_warning(message: str) -> Text:
-    """Message d'avertissement (résultat à interpréter avec prudence)."""
+    """Formate un message d'avertissement."""
     return Text(f"Avertissement : {message}", style="yellow")
 
 
 def render_stale_warning(max_age_days: int) -> Text:
-    """Avertissement : les fichiers statiques sont trop anciens."""
+    """Invite à lancer `velo refresh` lorsque les fichiers statiques sont anciens."""
     return render_warning(
         f"les données du réseau datent de plus de {max_age_days} jours.\n"
         "Mets-les à jour avec : velo refresh"
     )
 
 
-# ---------------------------------------------------------------------------
-# velo status
-# ---------------------------------------------------------------------------
-
-
 def render_status(
     network_name: str, updated_at: datetime, summary: NetworkSummary
 ) -> RenderableType:
-    """Résumé de l'état du réseau (velo status)."""
+    """Construit l'affichage de `velo status`."""
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="bold", no_wrap=True)
     grid.add_column()
@@ -89,13 +75,8 @@ def render_status(
     return Group(render_header(network_name, "données", updated_at), grid)
 
 
-# ---------------------------------------------------------------------------
-# velo station search / list
-# ---------------------------------------------------------------------------
-
-
 def render_stations(stations: Sequence[Station]) -> RenderableType:
-    """Tableau des stations avec leur identifiant (search et list)."""
+    """Construit le tableau des stations pour `velo station list` et `search`."""
     if not stations:
         return Text("Aucune station ne correspond.", style="yellow")
     table = Table()
@@ -106,13 +87,7 @@ def render_stations(stations: Sequence[Station]) -> RenderableType:
     return table
 
 
-# ---------------------------------------------------------------------------
-# velo favorites
-# ---------------------------------------------------------------------------
-
-
 def _with_delta(value: int, previous: int | None) -> Text:
-    """Valeur suivie de son évolution, par exemple « 3 (+2) »."""
     text = Text(str(value))
     if previous is not None and value != previous:
         diff = value - previous
@@ -121,7 +96,6 @@ def _with_delta(value: int, previous: int | None) -> Text:
 
 
 def _state_label(status: StationStatus) -> Text:
-    """Étiquette d'état d'une station : hors service, vide, pleine ou rien."""
     if status.is_out_of_service:
         return Text("hors service", style="red")
     if status.is_empty():
@@ -135,12 +109,7 @@ def render_favorites(
     rows: Sequence[FavoriteRow],
     previous: Mapping[str, StationStatus] | None = None,
 ) -> RenderableType:
-    """Tableau des stations favorites.
-
-    Si `previous` est fourni (état précédent, indexé par identifiant de
-    station), l'évolution des vélos et des places est affichée à côté des
-    valeurs : c'est ce qu'utilise le tableau de bord.
-    """
+    """Construit le tableau des stations favorites (avec delta optionnel pour dashboard)."""
     if not rows:
         return Text(
             "Aucun favori pour le moment.\n"
@@ -174,13 +143,7 @@ def render_favorites(
     return table
 
 
-# ---------------------------------------------------------------------------
-# velo alerts
-# ---------------------------------------------------------------------------
-
-
 def _station_label(station_id: str, names: Mapping[str, str]) -> str:
-    """« 43 Gare Lille Flandres », ou « 43 » si le nom est inconnu."""
     name = names.get(station_id)
     return f"{station_id} {name}" if name else station_id
 
@@ -190,11 +153,6 @@ def _alert_line(
     names: Mapping[str, str],
     detail: str | None,
 ) -> Text:
-    """Liste de stations séparées par des virgules, avec un détail optionnel.
-
-    `detail` vaut « bikes » ou « docks » pour ajouter le nombre concerné,
-    par exemple « 43 Gare Lille Flandres (0) » ou « 18 Rihour (0 place) ».
-    """
     line = Text()
     for index, status in enumerate(statuses):
         if index:
@@ -214,10 +172,7 @@ def render_alerts(
     alerts: Alerts,
     names: Mapping[str, str],
 ) -> RenderableType:
-    """Alertes du réseau, classées par type (velo alerts).
-
-    `names` associe un identifiant de station à son nom.
-    """
+    """Construit l'affichage des alertes classées par catégorie."""
     header = render_header(network_name, "alertes", updated_at)
     if alerts.is_empty:
         return Group(header, Text("Aucune alerte.", style="green"))

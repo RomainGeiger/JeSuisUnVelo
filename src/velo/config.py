@@ -1,4 +1,4 @@
-"""Lecture, validation et écriture de config.yaml."""
+"""Lecture, validation Pydantic et écriture de config.yaml."""
 
 from __future__ import annotations
 
@@ -9,15 +9,15 @@ import yaml
 from pydantic import BaseModel, Field, ValidationError
 
 from .errors import ConfigError
+from .logger import setup_logging
 from .models import NetworkConfig
 
-DEFAUT = NetworkConfig()  # les valeurs par défaut sont définies une seule fois, dans models.py
+DEFAUT = NetworkConfig()
 
 
-# Un modèle pydantic par section de config.yaml
 class NetworkSection(BaseModel):
     name: str = DEFAUT.name
-    gbfs_url: str  # pas de valeur par défaut : obligatoire
+    gbfs_url: str
 
 
 class DataSection(BaseModel):
@@ -56,12 +56,12 @@ class ConfigFile(BaseModel):
 
 
 def default_config_path() -> Path:
-    """Chemin par défaut de config.yaml : ~/.config/velo/config.yaml."""
+    """Retourne l'emplacement par défaut `~/.config/velo/config.yaml`."""
     return Path.home() / ".config" / "velo" / "config.yaml"
 
 
 def write_default_config(path: Path, force: bool = False) -> None:
-    """Écrit le config.yaml par défaut. Un fichier existant n'est écrasé qu'avec force."""
+    """Crée `config.yaml` avec les valeurs par défaut (sans écraser sauf `force`)."""
     if path.exists() and not force:
         return
     data = {
@@ -69,7 +69,10 @@ def write_default_config(path: Path, force: bool = False) -> None:
         "data": {"folder": str(DEFAUT.data_folder)},
         "refresh": {"max_age_days": DEFAUT.refresh_max_age_days},
         "collect": {"interval_seconds": DEFAUT.collect_interval_seconds},
-        "alerts": {"low_bikes": DEFAUT.low_bikes_threshold, "low_docks": DEFAUT.low_docks_threshold},
+        "alerts": {
+            "low_bikes": DEFAUT.low_bikes_threshold,
+            "low_docks": DEFAUT.low_docks_threshold,
+        },
         "dashboard": {"refresh_seconds": DEFAUT.dashboard_refresh_seconds},
         "logging": {"level": DEFAUT.logging_level},
     }
@@ -79,19 +82,11 @@ def write_default_config(path: Path, force: bool = False) -> None:
 
 
 def load_config(path: Path) -> NetworkConfig:
-    """Lit et valide config.yaml.
-
-    Args:
-        path: chemin du fichier config.yaml.
-
-    Returns:
-        La configuration validée.
-
-    Raises:
-        ConfigError: fichier absent, YAML mal formé ou réglage invalide (le message nomme le réglage).
-    """
+    """Lit et valide `config.yaml`, ou lève `ConfigError` en nommant le réglage fautif."""
     if not path.exists():
-        raise ConfigError(f"Configuration introuvable : {path}. Lancez d'abord `velo init`.")
+        raise ConfigError(
+            f"Configuration introuvable : {path}. Lancez d'abord `velo init`."
+        )
 
     try:
         with open(path, encoding="utf-8") as f:
@@ -100,13 +95,15 @@ def load_config(path: Path) -> NetworkConfig:
         raise ConfigError(f"Le fichier {path} n'est pas un YAML valide : {exc}") from exc
 
     if not isinstance(raw, dict):
-        raise ConfigError(f"Le fichier {path} est vide ou mal structuré : des sections (network, data...) sont attendues.")
+        raise ConfigError(
+            f"Le fichier {path} est vide ou mal structuré : des sections sont attendues."
+        )
 
     try:
         config = ConfigFile.model_validate(raw)
     except ValidationError as exc:
-        erreur = exc.errors()[0]  # on signale la première erreur
-        reglage = ".".join(str(partie) for partie in erreur["loc"])
+        erreur = exc.errors()[0]
+        reglage = ".".join(str(part) for part in erreur["loc"])
         raise ConfigError(f"Réglage '{reglage}' invalide : {erreur['msg']}.") from exc
 
     return NetworkConfig(
@@ -122,8 +119,15 @@ def load_config(path: Path) -> NetworkConfig:
     )
 
 
+def prepare() -> NetworkConfig:
+    """Charge la configuration par défaut et initialise la journalisation."""
+    cfg = load_config(default_config_path())
+    setup_logging(cfg.logging_level, cfg.data_folder / "velo.log")
+    return cfg
+
+
 def resolve_param(cli_value: int | None, cfg_value: int | None, default: int) -> int:
-    """Priorité : option CLI, puis config.yaml, puis valeur par défaut."""
+    """Applique l'ordre de priorité : option CLI > config.yaml > défaut du code."""
     if cli_value is not None:
         return cli_value
     if cfg_value is not None:

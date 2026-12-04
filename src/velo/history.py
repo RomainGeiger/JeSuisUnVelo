@@ -1,5 +1,5 @@
-# src/velo/history.py
-"""Decoupage de l'historique en periodes et commande `velo history`."""
+"""Découpage des relevés en périodes continues et commande `velo history`."""
+
 from __future__ import annotations
 
 import argparse
@@ -10,15 +10,16 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
-from velo.models import NetworkConfig
-from velo.storage import read_snapshots
+from .config import prepare
+from .errors import UserError
+from .storage import read_snapshots
 
-GAP_FACTOR = 3  # nombre d'intervalles manques qui separent deux periodes
+GAP_FACTOR = 3
 
 
 @dataclass
 class Period:
-    """Suite de releves sans interruption."""
+    """Suite de relevés consécutifs sans interruption."""
 
     number: int
     start: datetime
@@ -31,13 +32,12 @@ class Period:
 
 
 def detect_periods(history_dir: Path, max_gap_seconds: float) -> list[Period]:
-    """Retourne les periodes, numerotees a partir de 1 de la plus ancienne a la plus recente.
-
-    Un releve correspond a un horodatage distinct (une ligne CSV par station).
-    Un ecart superieur ou egal au seuil ouvre une nouvelle periode.
-    """
+    """Reconstitue les périodes numérotées de 1 à N à partir des fichiers CSV."""
+    timestamps = sorted(
+        {s.timestamp for s in read_snapshots(history_dir) if s.timestamp is not None}
+    )
     periods: list[Period] = []
-    for moment in sorted({s.timestamp for s in read_snapshots(history_dir)}):
+    for moment in timestamps:
         if periods and (moment - periods[-1].end).total_seconds() < max_gap_seconds:
             periods[-1].end = moment
             periods[-1].count += 1
@@ -46,21 +46,27 @@ def detect_periods(history_dir: Path, max_gap_seconds: float) -> list[Period]:
     return periods
 
 
-def filter_periods(periods: list[Period], first: date | None, last: date | None) -> list[Period]:
-    """Garde les periodes qui touchent l'intervalle [first, last], sans les renumeroter."""
+def filter_periods(
+    periods: list[Period], first: date | None, last: date | None
+) -> list[Period]:
+    """Filtre les périodes qui recoupent `[first, last]` en gardant leur numéro."""
     return [
-        p for p in periods
-        if (first is None or p.end.date() >= first) and (last is None or p.start.date() <= last)
+        p
+        for p in periods
+        if (first is None or p.end.date() >= first)
+        and (last is None or p.start.date() <= last)
     ]
 
 
-def _parse_date(text: str | None) -> date | None:
+def _parse_date(text: str | None, option: str) -> date | None:
     if text is None:
         return None
     try:
         return date.fromisoformat(text)
-    except ValueError:
-        raise ValueError(f"date invalide : {text!r} (format : AAAA-MM-JJ)") from None
+    except ValueError as exc:
+        raise UserError(
+            f"Date invalide pour {option} : « {text} » (format attendu : AAAA-MM-JJ)."
+        ) from exc
 
 
 def _format_duration(delta: timedelta) -> str:
@@ -68,30 +74,44 @@ def _format_duration(delta: timedelta) -> str:
     return f"{hours} h {minutes:02d}"
 
 
-def cmd_history(args: argparse.Namespace, config: NetworkConfig) -> int:
-    """Commande `velo history [--from] [--to]`."""
-    first, last = _parse_date(args.date_from), _parse_date(args.date_to)
+def cmd_history(args: argparse.Namespace) -> int:
+    """Gestionnaire de `velo history`."""
+    cfg = prepare()
+    first = _parse_date(args.date_from, "--from")
+    last = _parse_date(args.date_to, "--to")
     if first and last and first > last:
-        raise ValueError("--from doit preceder --to")
-    max_gap = GAP_FACTOR * config.collect_interval_seconds
-    periods = detect_periods(config.history_dir, max_gap)
+        raise UserError("La date --from doit précéder ou égaler --to.")
+
+    max_gap = GAP_FACTOR * cfg.collect_interval_seconds
+    periods = detect_periods(cfg.history_dir, max_gap)
     if not periods:
-        print("Aucun historique. Lancez `velo collect` pour enregistrer des releves.")
+        print("Aucun historique enregistré. Lancez `velo collect` pour démarrer une collecte.")
         return 0
+
     periods = filter_periods(periods, first, last)
     if not periods:
-        print("Aucun releve sur les dates demandees.")
+        print("Aucun relevé trouvé sur la plage de dates demandée.")
         return 0
 
     total = sum(p.count for p in periods)
-    table = Table(title=f"Historique {config.name} : {len(periods)} periode(s), {total} releve(s)")
-    for column in ("#", "Début", "Fin", "Durée", "Relevés"):
-        table.add_column(column)
+    console = Console()
+    console.print(
+        f"Historique {cfg.name} : {len(periods)} période(s), {total} relevé(s)"
+    )
+    table = Table()
+    table.add_column("#", justify="right")
+    table.add_column("Début")
+    table.add_column("Fin")
+    table.add_column("Durée", justify="right")
+    table.add_column("Relevés", justify="right")
     fmt = "%d/%m/%Y %H:%M"
     for p in periods:
         table.add_row(
-            str(p.number), p.start.strftime(fmt), p.end.strftime(fmt),
-            _format_duration(p.duration), str(p.count),
+            str(p.number),
+            p.start.strftime(fmt),
+            p.end.strftime(fmt),
+            _format_duration(p.duration),
+            str(p.count),
         )
-    Console().print(table)
+    console.print(table)
     return 0

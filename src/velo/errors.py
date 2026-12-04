@@ -1,9 +1,12 @@
+"""Exceptions métier de l'application."""
+
+
 class VeloError(Exception):
-    """Erreur de l'outil."""
+    """Erreur gérée par l'outil (affichée sans trace d'exception)."""
 
 
 class UserError(VeloError):
-    """Mauvaise utilisation (identifiant inconnu, option invalide, favori déjà présent...)."""
+    """Argument, identifiant ou action invalide de la part de l'utilisateur."""
 
 
 class ConfigError(VeloError):
@@ -11,8 +14,8 @@ class ConfigError(VeloError):
 
 
 class NetworkError(VeloError):
-    """Réseau ou serveur indisponible."""
+    """Réseau ou serveur GBFS indisponible."""
 
 
 class DataError(VeloError):
-    """Données absentes, corrompues ou invalides."""
+    """Données absentes, corrompues ou non conformes."""

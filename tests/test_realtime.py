@@ -1,4 +1,3 @@
-# tests/test_realtime.py
 """Tests de velo.realtime sur de petits jeux de données écrits à la main."""
 
 from __future__ import annotations
@@ -69,7 +68,6 @@ def stations() -> list[Station]:
     ]
 
 
-# --- résumé -----------------------------------------------------------------
 
 
 def test_summary_counts(statuses: list[StationStatus]) -> None:
@@ -97,7 +95,6 @@ def test_summary_empty_network() -> None:
     assert summary.fill_rate == 0.0
 
 
-# --- ancienneté des fichiers statiques --------------------------------------
 
 
 def test_stale_static_files(tmp_path: Path) -> None:
@@ -114,7 +111,6 @@ def test_stale_static_files(tmp_path: Path) -> None:
     assert stale == [old, missing]
 
 
-# --- alertes ----------------------------------------------------------------
 
 
 def test_alerts_categories(statuses: list[StationStatus]) -> None:
@@ -164,7 +160,6 @@ def test_alerts_sorted_numerically() -> None:
     assert [s.station_id for s in alerts.almost_empty] == ["9", "10", "100"]
 
 
-# --- recherche --------------------------------------------------------------
 
 
 def test_strip_accents() -> None:

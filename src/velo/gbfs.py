@@ -1,10 +1,11 @@
-"""Seul module qui connaît le format GBFS et qui accède au réseau."""
+"""Client GBFS isolé : découverte dynamique des flux et lecture des données."""
 
 from __future__ import annotations
 
 import json
 import logging
 from datetime import datetime
+from pathlib import Path
 
 import requests
 
@@ -13,24 +14,25 @@ from .models import NetworkConfig, Station, StationStatus, StatusSnapshot
 
 logger = logging.getLogger("velo.gbfs")
 
-# Les 3 fichiers qui changent rarement : chacun est enregistré dans <dossier du réseau>/<nom>.json
-STATIC_FEEDS = ["system_information", "station_information", "vehicle_types"]
+STATIC_FEEDS = ("system_information", "station_information", "vehicle_types")
+
+
+def static_file_paths(cfg: NetworkConfig) -> list[Path]:
+    """Chemins locaux des trois fichiers statiques d'un réseau."""
+    return [cfg.network_dir / f"{name}.json" for name in STATIC_FEEDS]
 
 
 def _fetch_json(url: str) -> dict:
-    """Télécharge `url` et renvoie le JSON.
-
-    Raises:
-        NetworkError: serveur injoignable ou code HTTP différent de 200.
-        DataError: la réponse n'est pas du JSON.
-    """
+    """Télécharge une URL et retourne son contenu JSON décodé."""
     try:
         response = requests.get(url, timeout=10)
     except requests.exceptions.RequestException as exc:
         raise NetworkError(f"Réseau indisponible ({url}) : {exc}") from exc
 
     if response.status_code != 200:
-        raise NetworkError(f"Le serveur a répondu avec le code {response.status_code} ({url}).")
+        raise NetworkError(
+            f"Le serveur a répondu avec le code {response.status_code} ({url})."
+        )
 
     try:
         return response.json()
@@ -39,30 +41,23 @@ def _fetch_json(url: str) -> dict:
 
 
 def _check_feed(payload: dict, name: str) -> dict:
-    """Vérifie qu'un flux contient `data` et `last_updated` (un nombre) et renvoie `data`."""
+    """Vérifie la présence de `data` et `last_updated` dans un flux GBFS."""
     if not isinstance(payload, dict) or "data" not in payload or "last_updated" not in payload:
-        raise DataError(f"Flux {name} invalide : les clés 'data' et 'last_updated' sont attendues.")
+        raise DataError(
+            f"Flux {name} invalide : les clés 'data' et 'last_updated' sont attendues."
+        )
     if not isinstance(payload["last_updated"], int):
         raise DataError(f"Flux {name} invalide : 'last_updated' doit être un entier.")
     return payload["data"]
 
 
 def _to_datetime(timestamp: int) -> datetime:
-    """Convertit un timestamp Unix en datetime avec le décalage horaire local."""
+    """Convertit un timestamp Unix en datetime locale avec décalage horaire."""
     return datetime.fromtimestamp(timestamp).astimezone()
 
 
 def discover_feeds(manifest: dict, lang: str = "fr") -> dict[str, str]:
-    """Extrait {nom du flux: url} du manifeste gbfs.json.
-
-    Args:
-        manifest: contenu du fichier gbfs.json.
-        lang: langue souhaitée. Si elle est absente, on prend la première disponible
-            (V'Lille ne publie que "en").
-
-    Returns:
-        Un dictionnaire nom du flux -> url.
-    """
+    """Extrait le dictionnaire `{nom_du_flux: url}` depuis `gbfs.json`."""
     feeds_by_lang = _check_feed(manifest, "gbfs")
     try:
         feed_list = feeds_by_lang.get(lang) or next(iter(feeds_by_lang.values()))
@@ -72,12 +67,10 @@ def discover_feeds(manifest: dict, lang: str = "fr") -> dict[str, str]:
 
 
 def _get_feed_urls(cfg: NetworkConfig) -> dict[str, str]:
-    """Télécharge le manifeste (seule URL qui vient de la config) et renvoie les URLs des flux."""
     return discover_feeds(_fetch_json(cfg.gbfs_url))
 
 
 def _parse_stations(payload: dict) -> list[Station]:
-    """Construit la liste des Station à partir du contenu de station_information."""
     data = _check_feed(payload, "station_information")
     try:
         return [
@@ -91,15 +84,16 @@ def _parse_stations(payload: dict) -> list[Station]:
             for item in data["stations"]
         ]
     except (KeyError, TypeError, ValueError) as exc:
-        raise DataError(f"Flux station_information invalide : {exc!r} manquant ou incorrect.") from exc
+        raise DataError(
+            f"Flux station_information invalide : {exc!r} manquant ou incorrect."
+        ) from exc
 
 
 def download_static_files(cfg: NetworkConfig) -> int:
-    """Télécharge les 3 fichiers rares, les enregistre et renvoie le nombre de stations."""
+    """Télécharge et valide les 3 fichiers statiques avant de les écrire sur disque."""
     urls = _get_feed_urls(cfg)
 
-    # On télécharge et on vérifie tout avant d'écrire, pour ne pas abîmer les anciens fichiers
-    payloads = {}
+    payloads: dict[str, dict] = {}
     for name in STATIC_FEEDS:
         if name not in urls:
             raise DataError(f"Le flux {name} est absent du manifeste GBFS.")
@@ -117,7 +111,7 @@ def download_static_files(cfg: NetworkConfig) -> int:
 
 
 def load_cached_stations(cfg: NetworkConfig) -> list[Station]:
-    """Lit station_information.json enregistré sur le disque (pas de requête réseau)."""
+    """Charge la liste des stations depuis `station_information.json` en local."""
     path = cfg.network_dir / "station_information.json"
     if not path.exists():
         raise DataError("Fichier station_information.json absent. Lancez `velo refresh`.")
@@ -130,7 +124,7 @@ def load_cached_stations(cfg: NetworkConfig) -> list[Station]:
 
 
 def fetch_live_status(cfg: NetworkConfig) -> StatusSnapshot:
-    """Télécharge station_status et renvoie les états des stations avec leur last_updated."""
+    """Télécharge `station_status` en direct et retourne un `StatusSnapshot`."""
     urls = _get_feed_urls(cfg)
     if "station_status" not in urls:
         raise DataError("Le flux station_status est absent du manifeste GBFS.")
@@ -144,16 +138,19 @@ def fetch_live_status(cfg: NetworkConfig) -> StatusSnapshot:
                 station_id=str(item["station_id"]),
                 bikes=int(item["num_bikes_available"]),
                 docks=int(item["num_docks_available"]),
-                is_installed=item["is_installed"],
-                is_renting=item["is_renting"],
-                is_returning=item["is_returning"],
-                # last_reported peut manquer : on prend alors la date du flux
-                last_reported=_to_datetime(item.get("last_reported") or payload["last_updated"]),
+                is_installed=bool(item["is_installed"]),
+                is_renting=bool(item["is_renting"]),
+                is_returning=bool(item["is_returning"]),
+                last_reported=_to_datetime(
+                    item.get("last_reported") or payload["last_updated"]
+                ),
                 timestamp=last_updated,
             )
             for item in data["stations"]
         ]
     except (KeyError, TypeError, ValueError) as exc:
-        raise DataError(f"Flux station_status invalide : {exc!r} manquant ou incorrect.") from exc
+        raise DataError(
+            f"Flux station_status invalide : {exc!r} manquant ou incorrect."
+        ) from exc
 
     return StatusSnapshot(last_updated=last_updated, statuses=statuses)

@@ -1,77 +1,38 @@
-# src/velo/cli.py
+"""Analyseur de ligne de commande (`argparse`) et point d'entrée `velo`."""
+
 from __future__ import annotations
 
 import argparse
 import logging
 import sys
 from collections.abc import Sequence
-from datetime import datetime
 
-from .config import default_config_path, load_config, write_default_config
-from .errors import NetworkError, VeloError
-from .gbfs import download_static_files
-from .logger import setup_logging
-from .models import NetworkConfig
+from .collect import cmd_collect
+from .commands import (
+    cmd_alerts,
+    cmd_favorites,
+    cmd_init,
+    cmd_refresh,
+    cmd_station,
+    cmd_status,
+)
+from .errors import VeloError
+from .history import cmd_history
 
 logger = logging.getLogger("velo.cli")
 
 
-def prepare() -> NetworkConfig:
-    """Charge et valide config.yaml, puis active la journalisation.
-
-    Chaque commande (sauf init) commence par `cfg = prepare()`.
-    """
-    cfg = load_config(default_config_path())
-    setup_logging(cfg.logging_level, cfg.data_folder / "velo.log")
-    return cfg
-
-from .commands import cmd_alerts, cmd_favorites, cmd_station, cmd_status
-
-
 def _not_implemented_handler(args: argparse.Namespace) -> int:
-    """Gestionnaire temporaire avant branchement des modules metiers."""
-    print(f"Commande '{args.command}' prete (en attente d'implementation).")
-    return 0
-
-
-def _cmd_init(args: argparse.Namespace) -> int:
-    """velo init : crée la config et le dossier de données, puis télécharge les 3 fichiers."""
-    path = default_config_path()
-    if path.exists() and not args.force:
-        print(f"Configuration déjà existante (conservée) : {path}")
-    else:
-        write_default_config(path, force=args.force)
-        print(f"Configuration créée : {path}")
-
-    cfg = load_config(path)
-    setup_logging(cfg.logging_level, cfg.data_folder / "velo.log")
-    cfg.network_dir.mkdir(parents=True, exist_ok=True)
-    print(f"Dossier de données créé : {cfg.data_folder}")
-
-    try:
-        nb_stations = download_static_files(cfg)
-    except NetworkError as exc:
-        # Pas d'échec : la config et les dossiers sont créés, on prévient juste l'utilisateur
-        logger.warning("Connexion à %s impossible : %s", cfg.name, exc)
-        return 0
-    print(f"Connexion à {cfg.name} : OK ({nb_stations} stations)")
-    return 0
-
-
-def _cmd_refresh(args: argparse.Namespace) -> int:
-    """velo refresh : retélécharge les 3 fichiers rares."""
-    cfg = prepare()
-    nb_stations = download_static_files(cfg)
-    date = datetime.now().strftime("%d/%m/%Y à %H:%M")
-    print(f"Fichiers mis à jour le {date} : {nb_stations} stations enregistrées.")
+    """Gestionnaire d'attente pour les commandes du Membre 4."""
+    print(f"Commande '{args.command}' pas encore implémentée.")
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Construit l'analyseur d'arguments principal et les 10 sous-commandes."""
+    """Construit le parseur principal et les sous-commandes de `velo`."""
     parser = argparse.ArgumentParser(
         prog="velo",
-        description="Outil en ligne de commande pour le suivi des velos en libre-service.",
+        description="Suivi en ligne de commande du réseau de vélos en libre-service.",
     )
     subparsers = parser.add_subparsers(
         dest="command",
@@ -79,36 +40,32 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="COMMANDE",
     )
 
-    # 1. velo init [--force]
     p_init = subparsers.add_parser(
         "init",
-        help="Initialise la configuration et le dossier de donnees.",
+        help="Initialise la configuration et le dossier de données.",
     )
     p_init.add_argument(
         "--force",
         action="store_true",
-        help="Ecrase le fichier config.yaml s'il existe deja.",
+        help="Écrase config.yaml s'il existe déjà.",
     )
-    p_init.set_defaults(func=_cmd_init)
+    p_init.set_defaults(func=cmd_init)
 
-    # 2. velo refresh
     p_refresh = subparsers.add_parser(
         "refresh",
-        help="Met a jour les fichiers statiques du reseau (stations, types de velos).",
+        help="Met à jour les données statiques du réseau.",
     )
-    p_refresh.set_defaults(func=_cmd_refresh)
+    p_refresh.set_defaults(func=cmd_refresh)
 
-    # 3. velo status
     p_status = subparsers.add_parser(
         "status",
-        help="Affiche le resume de l'etat du reseau en temps reel.",
+        help="Affiche le résumé de l'état du réseau en temps réel.",
     )
     p_status.set_defaults(func=cmd_status)
 
-    # 4. velo station (search <texte> | list)
     p_station = subparsers.add_parser(
         "station",
-        help="Recherche ou liste les stations du reseau.",
+        help="Recherche ou liste les stations du réseau.",
     )
     station_sub = p_station.add_subparsers(
         dest="station_action",
@@ -117,21 +74,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_station_search = station_sub.add_parser(
         "search",
-        help="Cherche une station par expression reguliere sur son nom.",
+        help="Cherche une station par expression régulière sur son nom.",
     )
-    p_station_search.add_argument("text", help="Texte ou motif regex a rechercher.")
+    p_station_search.add_argument("text", help="Texte ou motif regex à rechercher.")
     p_station_search.set_defaults(func=cmd_station)
 
     p_station_list = station_sub.add_parser(
         "list",
-        help="Liste toutes les stations du reseau.",
+        help="Liste toutes les stations du réseau.",
     )
     p_station_list.set_defaults(func=cmd_station)
 
-    # 5. velo favorites [add <id> | remove <id>]
     p_fav = subparsers.add_parser(
         "favorites",
-        help="Affiche ou gere les stations favorites (10 maximum).",
+        help="Affiche, ajoute ou retire des stations favorites.",
     )
     p_fav.set_defaults(func=cmd_favorites, fav_action="list")
     fav_sub = p_fav.add_subparsers(dest="fav_action", metavar="ACTION")
@@ -144,52 +100,49 @@ def build_parser() -> argparse.ArgumentParser:
     p_fav_remove.add_argument("station_id", help="Identifiant de la station.")
     p_fav_remove.set_defaults(func=cmd_favorites)
 
-    # 6. velo alerts [--low-bikes N] [--low-docks N]
     p_alerts = subparsers.add_parser(
         "alerts",
-        help="Liste les stations hors service, vides ou pleines.",
+        help="Liste les stations hors service, presque vides ou presque pleines.",
     )
     p_alerts.add_argument(
         "--low-bikes",
         type=int,
         default=None,
         metavar="N",
-        help="Seuil de velos disponibles (remplace config.yaml).",
+        help="Seuil de vélos disponibles.",
     )
     p_alerts.add_argument(
         "--low-docks",
         type=int,
         default=None,
         metavar="N",
-        help="Seuil de places libres (remplace config.yaml).",
+        help="Seuil de places libres.",
     )
     p_alerts.set_defaults(func=cmd_alerts)
 
-    # 7. velo dashboard [--refresh SECONDES]
     p_dash = subparsers.add_parser(
         "dashboard",
-        help="Affiche le tableau de bord temps reel.",
+        help="Tableau de bord du réseau mis à jour en temps réel.",
     )
     p_dash.add_argument(
         "--refresh",
         type=int,
         default=None,
         metavar="SECONDES",
-        help="Intervalle de mise a jour en secondes (minimum 60).",
+        help="Intervalle de mise à jour en secondes (minimum 60).",
     )
     p_dash.set_defaults(func=_not_implemented_handler)
 
-    # 8. velo collect [--interval S] (--duration D | --until DT | --once)
     p_collect = subparsers.add_parser(
         "collect",
-        help="Enregistre periodiquement l'etat des stations au format CSV.",
+        help="Enregistre l'état des stations à intervalle régulier.",
     )
     p_collect.add_argument(
         "--interval",
         type=int,
         default=None,
         metavar="SECONDES",
-        help="Secondes entre deux releves (minimum 60).",
+        help="Secondes entre deux relevés (minimum 60).",
     )
     stop_group = p_collect.add_mutually_exclusive_group()
     stop_group.add_argument(
@@ -197,26 +150,25 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         metavar="DUREE",
-        help="Arret automatique apres une duree (ex: 3h, 45m).",
+        help="Arrêt automatique après une durée (ex: 3h, 45m).",
     )
     stop_group.add_argument(
         "--until",
         type=str,
         default=None,
         metavar="AAAA-MM-JJ HH:MM",
-        help="Arret automatique a une date et heure donnees.",
+        help="Arrêt automatique à une date et heure données.",
     )
     stop_group.add_argument(
         "--once",
         action="store_true",
-        help="Effectue un seul releve puis quitte.",
+        help="Enregistre un seul relevé puis quitte.",
     )
-    p_collect.set_defaults(func=_not_implemented_handler)
+    p_collect.set_defaults(func=cmd_collect)
 
-    # 9. velo history [--from AAAA-MM-JJ] [--to AAAA-MM-JJ]
     p_history = subparsers.add_parser(
         "history",
-        help="Affiche les periodes et releves enregistres.",
+        help="Affiche les périodes et relevés enregistrés.",
     )
     p_history.add_argument(
         "--from",
@@ -224,7 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         metavar="AAAA-MM-JJ",
-        help="Date de debut de filtrage.",
+        help="Date de début.",
     )
     p_history.add_argument(
         "--to",
@@ -232,22 +184,22 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         metavar="AAAA-MM-JJ",
-        help="Date de fin de filtrage.",
+        help="Date de fin.",
     )
-    p_history.set_defaults(func=_not_implemented_handler)
+    p_history.set_defaults(func=cmd_history)
 
-    # 10. velo query / query-metric METRIQUE ...
     p_query = subparsers.add_parser(
         "query",
-        aliases=["query-metric"],
-        help="Analyse statistique de l'historique collecte.",
+        help="Analyse l'historique enregistré.",
     )
     p_query.add_argument(
-        "metrics",
+        "--metric",
+        dest="metrics",
+        required=True,
         nargs="+",
         choices=["avg_bikes", "avg_docks", "empty_rate", "full_rate"],
         metavar="METRIQUE",
-        help="Metriques a calculer (avg_bikes, avg_docks, empty_rate, full_rate).",
+        help="Métriques à calculer (avg_bikes, avg_docks, empty_rate, full_rate).",
     )
     p_query.add_argument("--date", type=str, default=None, metavar="AAAA-MM-JJ")
     p_query.add_argument("--from", dest="date_from", type=str, default=None)
@@ -260,14 +212,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--by",
         choices=["station", "hour", "weekday", "day"],
         default=None,
-        help="Critere de regroupement des resultats.",
+        help="Regroupement des résultats.",
     )
     p_query.add_argument(
         "--top",
         type=int,
         default=None,
         metavar="N",
-        help="Limite l'affichage aux N premiers resultats.",
+        help="N'affiche que les N premiers résultats.",
     )
     p_query.set_defaults(func=_not_implemented_handler)
 
@@ -275,15 +227,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Point d'entree principal declare dans pyproject.toml."""
+    """Exécute la commande demandée et intercepte proprement les erreurs métier."""
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
         return args.func(args)
     except VeloError as exc:
-        # Message clair, jamais de trace d'exception
         print(f"Erreur : {exc}", file=sys.stderr)
-        if logger.hasHandlers():  # le logging n'est pas configuré si config.yaml est invalide
+        if logging.getLogger("velo").hasHandlers():
             logger.error("%s", exc)
         return 1
 

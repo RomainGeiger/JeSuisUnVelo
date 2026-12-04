@@ -1,4 +1,3 @@
-# tests/test_display.py
 """Tests de velo.display : on capture le texte affiché par Rich."""
 
 from __future__ import annotations
