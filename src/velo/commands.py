@@ -1,26 +1,14 @@
-# src/velo/commands.py
-"""Gestionnaires des commandes status, station, favorites et alerts.
-
-Ce module relie la CLI aux calculs (`realtime`, `favorites`) et à l'affichage
-(`display`). Il ne connaît ni la lecture de `config.yaml` ni le téléchargement
-GBFS : ces deux services sont regroupés dans un `Backend`, que les autres
-membres de l'équipe fournissent (voir `default_backend`). Les tests passent
-un faux `Backend`, donc aucun accès réseau n'est nécessaire.
-"""
+"""Gestionnaires des commandes init, refresh, status, station, favorites et alerts."""
 
 from __future__ import annotations
 
 import argparse
-import functools
-import importlib
 import logging
-import sys
-from collections.abc import Callable
-from dataclasses import dataclass
-from pathlib import Path
+from datetime import datetime
 
 from rich.console import Console
 
+from . import config
 from .display import (
     render_alerts,
     render_favorites,
@@ -29,18 +17,22 @@ from .display import (
     render_stations,
     render_status,
 )
-from .errors import ConfigError, DataError, NetworkError
+from .errors import NetworkError, UserError
 from .favorites import (
-    FavoritesError,
     add_favorite,
     build_favorite_rows,
     favorites_path,
     load_favorites,
     remove_favorite,
 )
-from .models import NetworkConfig, Station, StatusSnapshot
+from .gbfs import (
+    download_static_files,
+    fetch_live_status,
+    load_cached_stations,
+    static_file_paths,
+)
+from .logger import setup_logging
 from .realtime import (
-    InvalidPatternError,
     compute_alerts,
     compute_network_summary,
     list_stations,
@@ -48,124 +40,68 @@ from .realtime import (
     stale_static_files,
 )
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("velo.commands")
 
 
-class CommandError(Exception):
-    """Erreur d'utilisation (argument invalide) : message destiné à l'utilisateur."""
-
-
-class BackendUnavailableError(CommandError):
-    """Les modules de configuration ou de lecture GBFS ne sont pas disponibles."""
-
-
-@dataclass(frozen=True)
-class Backend:
-    """Services fournis par les autres modules du projet.
-
-    - `load_config()` : lit `config.yaml` et retourne un `NetworkConfig`.
-    - `load_stations(config)` : lit `station_information.json` (fichier local
-      créé par `velo refresh`) et retourne la liste des `Station`.
-    - `fetch_snapshot(config)` : télécharge `station_status` et retourne un
-      `StatusSnapshot` (date du flux et états des stations).
-    - `static_files(config)` : chemins des fichiers statiques locaux dont on
-      vérifie l'ancienneté.
-    """
-
-    load_config: Callable[[], NetworkConfig]
-    load_stations: Callable[[NetworkConfig], list[Station]]
-    fetch_snapshot: Callable[[NetworkConfig], StatusSnapshot]
-    static_files: Callable[[NetworkConfig], list[Path]]
-
-
-def default_backend() -> Backend:
-    """Construit le `Backend` à partir de `velo.config` et `velo.gbfs`.
-
-    Les modules sont importés ici, au moment de l'exécution d'une commande, pour
-    qu'un problème d'installation (par exemple `requests` absent) donne un message
-    clair au lieu de bloquer tout l'outil.
-    """
-    try:
-        config_module = importlib.import_module(".config", package=__package__)
-        gbfs_module = importlib.import_module(".gbfs", package=__package__)
-    except ImportError as exc:
-        raise BackendUnavailableError(
-            f"La configuration ou la lecture GBFS est indisponible ({exc})."
-        ) from exc
-
-    def load_config() -> NetworkConfig:
-        return config_module.load_config(config_module.default_config_path())
-
-    def static_files(config: NetworkConfig) -> list[Path]:
-        return [
-            config.network_dir / f"{name}.json" for name in gbfs_module.STATIC_FEEDS
-        ]
-
-    return Backend(
-        load_config=load_config,
-        load_stations=gbfs_module.load_cached_stations,
-        fetch_snapshot=gbfs_module.fetch_live_status,
-        static_files=static_files,
-    )
-
-
-_USER_ERRORS = (
-    CommandError,
-    FavoritesError,
-    InvalidPatternError,
-    ConfigError,
-    DataError,
-    NetworkError,
-)
-
-Handler = Callable[[argparse.Namespace, Backend], int]
-
-
-def _guarded(handler: Handler) -> Callable[..., int]:
-    """Transforme les erreurs attendues en message clair et code de sortie 1."""
-
-    @functools.wraps(handler)
-    def wrapper(args: argparse.Namespace, backend: Backend | None = None) -> int:
-        try:
-            return handler(args, backend or default_backend())
-        except _USER_ERRORS as exc:
-            logger.debug("Erreur utilisateur : %s", exc)
-            print(f"Erreur : {exc}", file=sys.stderr)
-            return 1
-
-    return wrapper
-
-
-def _threshold(cli_value: int | None, config_value: int, option: str) -> int:
-    """Applique la priorité option CLI > config.yaml > défaut du code."""
-    value = config_value if cli_value is None else cli_value
+def _threshold(
+    cli_value: int | None, cfg_value: int, default: int, option: str
+) -> int:
+    value = config.resolve_param(cli_value, cfg_value, default)
     if value < 0:
-        raise CommandError(f"{option} doit être un entier positif ou nul.")
+        raise UserError(f"{option} doit être un entier positif ou nul.")
     return value
 
 
-@_guarded
-def cmd_status(args: argparse.Namespace, backend: Backend) -> int:
-    """velo status : résumé de l'état du réseau."""
-    config = backend.load_config()
-    console = Console()
-    stale = stale_static_files(
-        backend.static_files(config), config.refresh_max_age_days
-    )
-    snapshot = backend.fetch_snapshot(config)
-    summary = compute_network_summary(snapshot.statuses)
-    console.print(render_status(config.name, snapshot.last_updated, summary))
-    if stale:
-        console.print()
-        console.print(render_stale_warning(config.refresh_max_age_days))
+def cmd_init(args: argparse.Namespace) -> int:
+    """Initialise config.yaml, le dossier de données et les 3 fichiers statiques."""
+    path = config.default_config_path()
+    if path.exists() and not args.force:
+        print(f"Configuration déjà existante (conservée) : {path}")
+    else:
+        config.write_default_config(path, force=args.force)
+        print(f"Configuration créée : {path}")
+
+    cfg = config.load_config(path)
+    setup_logging(cfg.logging_level, cfg.data_folder / "velo.log")
+    cfg.network_dir.mkdir(parents=True, exist_ok=True)
+    print(f"Dossier de données créé : {cfg.data_folder}")
+
+    try:
+        nb_stations = download_static_files(cfg)
+    except NetworkError as exc:
+        logger.warning("Connexion à %s impossible : %s", cfg.name, exc)
+        return 0
+    print(f"Connexion à {cfg.name} : OK ({nb_stations} stations)")
     return 0
 
 
-@_guarded
-def cmd_station(args: argparse.Namespace, backend: Backend) -> int:
-    """velo station search <texte> | list."""
-    config = backend.load_config()
-    stations = backend.load_stations(config)
+def cmd_refresh(args: argparse.Namespace) -> int:
+    """Met à jour les 3 fichiers statiques du réseau."""
+    cfg = config.prepare()
+    nb_stations = download_static_files(cfg)
+    date = datetime.now().strftime("%d/%m/%Y à %H:%M")
+    print(f"Fichiers mis à jour le {date} : {nb_stations} stations enregistrées.")
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    """Affiche le résumé de l'état actuel du réseau."""
+    cfg = config.prepare()
+    console = Console()
+    stale = stale_static_files(static_file_paths(cfg), cfg.refresh_max_age_days)
+    snapshot = fetch_live_status(cfg)
+    summary = compute_network_summary(snapshot.statuses)
+    console.print(render_status(cfg.name, snapshot.last_updated, summary))
+    if stale:
+        console.print()
+        console.print(render_stale_warning(cfg.refresh_max_age_days))
+    return 0
+
+
+def cmd_station(args: argparse.Namespace) -> int:
+    """Recherche ou liste les stations du réseau."""
+    cfg = config.prepare()
+    stations = load_cached_stations(cfg)
     if args.station_action == "search":
         found = search_stations(stations, args.text)
     else:
@@ -174,16 +110,15 @@ def cmd_station(args: argparse.Namespace, backend: Backend) -> int:
     return 0
 
 
-@_guarded
-def cmd_favorites(args: argparse.Namespace, backend: Backend) -> int:
-    """velo favorites [add <id> | remove <id>]."""
-    config = backend.load_config()
-    path = favorites_path(config.network_dir)
+def cmd_favorites(args: argparse.Namespace) -> int:
+    """Affiche, ajoute ou retire des stations favorites."""
+    cfg = config.prepare()
+    path = favorites_path(cfg.network_dir)
     console = Console()
     action = getattr(args, "fav_action", None) or "list"
 
     if action == "add":
-        stations = backend.load_stations(config)
+        stations = load_cached_stations(cfg)
         known = {station.station_id: station.name for station in stations}
         add_favorite(path, args.station_id, known.keys())
         station_id = args.station_id.strip()
@@ -205,26 +140,34 @@ def cmd_favorites(args: argparse.Namespace, backend: Backend) -> int:
 
     favorites = load_favorites(path)
     if not favorites:
-        # Inutile d'interroger le réseau pour afficher le message d'aide.
         console.print(render_favorites([]))
         return 0
-    stations = backend.load_stations(config)
-    snapshot = backend.fetch_snapshot(config)
+    stations = load_cached_stations(cfg)
+    snapshot = fetch_live_status(cfg)
     rows = build_favorite_rows(favorites, stations, snapshot.statuses)
-    console.print(render_header(config.name, "données", snapshot.last_updated))
+    console.print(render_header(cfg.name, "données", snapshot.last_updated))
     console.print(render_favorites(rows))
     return 0
 
 
-@_guarded
-def cmd_alerts(args: argparse.Namespace, backend: Backend) -> int:
-    """velo alerts [--low-bikes N] [--low-docks N]."""
-    config = backend.load_config()
-    low_bikes = _threshold(args.low_bikes, config.low_bikes_threshold, "--low-bikes")
-    low_docks = _threshold(args.low_docks, config.low_docks_threshold, "--low-docks")
-    stations = backend.load_stations(config)
-    snapshot = backend.fetch_snapshot(config)
+def cmd_alerts(args: argparse.Namespace) -> int:
+    """Affiche les stations hors service, presque vides ou presque pleines."""
+    cfg = config.prepare()
+    low_bikes = _threshold(
+        args.low_bikes,
+        cfg.low_bikes_threshold,
+        config.DEFAUT.low_bikes_threshold,
+        "--low-bikes",
+    )
+    low_docks = _threshold(
+        args.low_docks,
+        cfg.low_docks_threshold,
+        config.DEFAUT.low_docks_threshold,
+        "--low-docks",
+    )
+    stations = load_cached_stations(cfg)
+    snapshot = fetch_live_status(cfg)
     alerts = compute_alerts(snapshot.statuses, low_bikes, low_docks)
     names = {station.station_id: station.name for station in stations}
-    Console().print(render_alerts(config.name, snapshot.last_updated, alerts, names))
+    Console().print(render_alerts(cfg.name, snapshot.last_updated, alerts, names))
     return 0

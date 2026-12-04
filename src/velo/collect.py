@@ -1,5 +1,5 @@
-# src/velo/collector.py
-"""Collecte periodique de l'etat des stations."""
+"""Collecte périodique de l'état des stations vers les fichiers CSV."""
+
 from __future__ import annotations
 
 import argparse
@@ -10,27 +10,34 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from velo.models import NetworkConfig, StationStatus
-from velo.storage import append_snapshot
+from .config import DEFAUT, prepare, resolve_param
+from .errors import UserError, VeloError
+from .gbfs import fetch_live_status
+from .models import StatusSnapshot
+from .storage import append_snapshot
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("velo.collect")
 
-FetchStatus = Callable[[], tuple[datetime, list[StationStatus]]]
+FetchSnapshot = Callable[[], StatusSnapshot]
 
 
 def parse_duration(text: str) -> timedelta:
-    """Convertit '3h', '45m', '90s' ou '1h30m' en timedelta."""
+    """Convertit une durée comme `3h`, `45m`, `90s` ou `1h30m` en `timedelta`."""
     match = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", text.strip().lower())
-    hours, minutes, seconds = (int(g or 0) for g in match.groups()) if match else (0, 0, 0)
+    hours, minutes, seconds = (
+        (int(g or 0) for g in match.groups()) if match else (0, 0, 0)
+    )
     delta = timedelta(hours=hours, minutes=minutes, seconds=seconds)
     if not delta:
-        raise ValueError(f"duree invalide : {text!r} (exemples : 3h, 45m, 1h30m)")
+        raise UserError(
+            f"Durée invalide « {text} » (exemples attendus : 3h, 45m, 1h30m)."
+        )
     return delta
 
 
 def collect(
     history_dir: Path,
-    fetch_status: FetchStatus,
+    fetch_snapshot: FetchSnapshot,
     interval: int,
     duration: str | None = None,
     until: str | None = None,
@@ -38,57 +45,73 @@ def collect(
     sleep: Callable[[float], None] = time.sleep,
     now_func: Callable[[], datetime] = lambda: datetime.now().astimezone(),
 ) -> int:
-    """Collecte jusqu'a --once, --duration, --until ou Ctrl+C.
-
-    Retourne le nombre de releves enregistres.
-    """
+    """Exécute la boucle de collecte jusqu'à l'échéance demandée ou Ctrl+C."""
     if interval < 60:
-        raise ValueError(f"intervalle invalide : {interval}s (minimum 60s)")
-    deadline = None
+        raise UserError(
+            f"Intervalle invalide ({interval} s) : le minimum autorisé est 60 secondes."
+        )
+
+    deadline: datetime | None = None
     if duration is not None:
         deadline = now_func() + parse_duration(duration)
     elif until is not None:
         try:
             deadline = datetime.strptime(until, "%Y-%m-%d %H:%M").astimezone()
-        except ValueError:
-            raise ValueError(f"date invalide : {until!r} (format : AAAA-MM-JJ HH:MM)") from None
+        except ValueError as exc:
+            raise UserError(
+                f"Date invalide « {until} » (format attendu : AAAA-MM-JJ HH:MM)."
+            ) from exc
         if deadline <= now_func():
-            raise ValueError("la date --until est deja passee")
+            raise UserError("La date passée à --until est déjà dépassée.")
 
     times: list[datetime] = []
-    previous = None
+    previous_updated: datetime | None = None
     try:
         while deadline is None or now_func() < deadline:
             try:
-                last_updated, statuses = fetch_status()
-                if last_updated == previous:
-                    logger.info("Donnees inchangees : releve ignore.")
+                snapshot = fetch_snapshot()
+                if snapshot.last_updated == previous_updated:
+                    logger.info("Données inchangées (last_updated identique) : relevé ignoré.")
                 else:
                     now = now_func()
-                    append_snapshot(history_dir, now, statuses)
-                    previous = last_updated
+                    append_snapshot(history_dir, now, snapshot.statuses)
+                    previous_updated = snapshot.last_updated
                     times.append(now)
-                    logger.info("Releve %d enregistre.", len(times))
-            except Exception as exc:  # noqa: BLE001
-                logger.error("Releve impossible, nouvel essai plus tard : %s", exc)
+                    logger.info("Relevé %d enregistré.", len(times))
+            except (VeloError, OSError) as exc:
+                logger.warning("Échec du relevé, nouvel essai au prochain cycle : %s", exc)
+
             if once:
                 break
             wait = float(interval)
             if deadline is not None:
-                wait = min(wait, (deadline - now_func()).total_seconds())
-            sleep(max(wait, 0))
+                remaining = (deadline - now_func()).total_seconds()
+                if remaining <= 0:
+                    break
+                wait = min(wait, remaining)
+            sleep(wait)
     except KeyboardInterrupt:
-        logger.info("Arret demande par l'utilisateur (Ctrl+C).")
+        logger.info("Arrêt de la collecte demandé (Ctrl+C).")
     finally:
-        print(f"Bilan de la collecte : {len(times)} releve(s)")
+        print(f"Bilan de la collecte : {len(times)} relevé(s)")
         if times:
-            print(f"  Debut : {times[0]:%d/%m/%Y %H:%M:%S}")
+            print(f"  Début : {times[0]:%d/%m/%Y %H:%M:%S}")
             print(f"  Fin   : {times[-1]:%d/%m/%Y %H:%M:%S}")
     return len(times)
 
 
-def cmd_collect(args: argparse.Namespace, config: NetworkConfig, fetch_status: FetchStatus) -> int:
-    """Commande `velo collect` : l'option --interval prime sur la configuration."""
-    interval = config.collect_interval_seconds if args.interval is None else args.interval
-    collect(config.history_dir, fetch_status, interval, args.duration, args.until, args.once)
+def cmd_collect(args: argparse.Namespace) -> int:
+    """Gestionnaire de `velo collect`."""
+    cfg = prepare()
+    interval = resolve_param(
+        args.interval, cfg.collect_interval_seconds, DEFAUT.collect_interval_seconds
+    )
+    collect(
+        history_dir=cfg.history_dir,
+        fetch_snapshot=lambda: fetch_live_status(cfg),
+        interval=interval,
+        duration=args.duration,
+        until=args.until,
+        once=args.once,
+    )
     return 0

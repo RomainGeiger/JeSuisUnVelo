@@ -1,4 +1,4 @@
-"""Fixtures communes aux tests."""
+"""Fixtures communes aux tests unitaires."""
 
 import json
 import logging
@@ -14,14 +14,14 @@ URL = "https://test.invalid/"
 
 
 def lire_json(nom: str) -> dict:
-    """Lit un petit fichier JSON préparé à la main dans tests/data."""
+    """Charge un fichier JSON de test depuis `tests/data`."""
     with open(DATA / nom, encoding="utf-8") as f:
         return json.load(f)
 
 
 @pytest.fixture
 def routes() -> dict:
-    """Pour chaque URL, le contenu que renverra le faux serveur."""
+    """ Contenu JSON renvoyé par le serveur GBFS simulé."""
     return {
         URL + "gbfs.json": lire_json("gbfs.json"),
         URL + "station_information.json": lire_json("station_information.json"),
@@ -33,7 +33,7 @@ def routes() -> dict:
 
 @pytest.fixture
 def faux_reseau(routes):
-    """Remplace requests.get par un faux serveur : aucun vrai appel réseau pendant les tests."""
+    """Simule `requests.get` sans aucun appel réseau externe."""
 
     def fausse_requete(url, timeout=None):
         reponse = MagicMock()
@@ -52,15 +52,15 @@ def cfg(tmp_path) -> NetworkConfig:
 
 @pytest.fixture
 def config_file(tmp_path):
-    """Un config.yaml temporaire, utilisé à la place de ~/.config/velo/config.yaml."""
+    """Redirige `default_config_path` vers un fichier `config.yaml` temporaire."""
     path = tmp_path / "config" / "config.yaml"
-    with patch("velo.cli.default_config_path", return_value=path):
+    with patch("velo.config.default_config_path", return_value=path):
         yield path
 
 
 @pytest.fixture(autouse=True)
 def reset_logger():
-    """Retire les handlers du logger 'velo' après chaque test."""
+    """Ferme et vide les handlers du logger `velo` après chaque test."""
     yield
     logger = logging.getLogger("velo")
     for handler in logger.handlers:

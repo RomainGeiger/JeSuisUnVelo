@@ -1,4 +1,4 @@
-"""Permet de lancer l'outil avec `python -m velo`."""
+"""Point d'entrée pour `python -m velo`."""
 
 import sys
 

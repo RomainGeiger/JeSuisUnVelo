@@ -1,4 +1,5 @@
-# src/velo/models.py
+"""Modèles de données partagés entre les modules."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -8,7 +9,7 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class NetworkConfig:
-    """Configuration globale et parametres du reseau."""
+    """Configuration validée de l'application et du réseau."""
 
     name: str = "V'Lille"
     gbfs_url: str = "https://media.ilevia.fr/opendata/gbfs.json"
@@ -24,23 +25,23 @@ class NetworkConfig:
 
     @property
     def network_slug(self) -> str:
-        """Retourne un nom de dossier normalise pour le reseau."""
+        """Nom de sous-dossier normalisé pour le réseau."""
         return "".join(c.lower() for c in self.name if c.isalnum())
 
     @property
     def network_dir(self) -> Path:
-        """Chemin du repertoire dedie au reseau."""
+        """Dossier contenant les fichiers du réseau."""
         return self.data_folder / self.network_slug
 
     @property
     def history_dir(self) -> Path:
-        """Chemin du sous-repertoire contenant les fichiers CSV."""
+        """Sous-dossier contenant les relevés CSV quotidiens."""
         return self.network_dir / "history"
 
 
 @dataclass(frozen=True)
 class Station:
-    """Informations statiques d'une station (issue de station_information.json)."""
+    """Informations statiques d'une station."""
 
     station_id: str
     name: str
@@ -51,7 +52,7 @@ class Station:
 
 @dataclass(frozen=True)
 class StationStatus:
-    """Etat temps reel ou historique d'une station."""
+    """État d'une station à un instant donné."""
 
     station_id: str
     bikes: int
@@ -64,28 +65,29 @@ class StationStatus:
 
     @property
     def is_out_of_service(self) -> bool:
-        """Une station est hors service si elle n'est pas installee ou ne permet ni retrait ni retour."""
+        """Vrai si la station n'est pas installée ou ne permet pas location et retour."""
         return not (self.is_installed and self.is_renting and self.is_returning)
 
     def is_empty(self) -> bool:
-        """True si la station est en service et a 0 velo."""
+        """Vrai si la station est en service et n'a aucun vélo."""
         return not self.is_out_of_service and self.bikes == 0
 
     def is_almost_empty(self, threshold: int) -> bool:
-        """True si la station est en service et sous le seuil de velos."""
+        """Vrai si la station est en service et au plus à `threshold` vélos."""
         return not self.is_out_of_service and self.bikes <= threshold
 
     def is_full(self) -> bool:
-        """True si la station est en service et a 0 place libre."""
+        """Vrai si la station est en service et n'a aucune place libre."""
         return not self.is_out_of_service and self.docks == 0
 
     def is_almost_full(self, threshold: int) -> bool:
-        """True si la station est en service et sous le seuil de places libres."""
+        """Vrai si la station est en service et au plus à `threshold` places libres."""
         return not self.is_out_of_service and self.docks <= threshold
+
 
 @dataclass(frozen=True)
 class StatusSnapshot:
-    """État de toutes les stations à un instant donné."""
+    """Relevé complet de l'état des stations d'un réseau."""
 
-    last_updated: datetime  # heure des données côté serveur (fuseau Europe/Paris)
+    last_updated: datetime
     statuses: list[StationStatus]
