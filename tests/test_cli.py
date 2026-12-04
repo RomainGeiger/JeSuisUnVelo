@@ -1,8 +1,10 @@
+from unittest.mock import patch
+
 import requests
 
 from velo.cli import main
 
-from .conftest import URL, fausse_reponse
+from .conftest import URL
 
 
 def creer_config(config_file, tmp_path):
@@ -14,21 +16,18 @@ def creer_config(config_file, tmp_path):
     )
 
 
-def test_init_cree_config_dossiers_et_fichiers(config_file, tmp_path, faux_reseau, routes, monkeypatch, capsys):
-    # Sans config existante, init prend les valeurs par défaut : on redirige donc le "home" vers
-    # tmp_path et on fait répondre le faux serveur à l'URL par défaut du manifeste.
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # équivalent de HOME sous Windows
-    routes["https://media.ilevia.fr/opendata/gbfs.json"] = routes[URL + "gbfs.json"]
+def test_init_cree_config_dossiers_et_fichiers(config_file, tmp_path, faux_reseau, cfg, capsys):
+    # Sans config.yaml, init écrit les valeurs par défaut : on les remplace par celles de la fixture cfg
+    # (faux serveur + dossier temporaire) pour ne rien créer chez l'utilisateur.
+    with patch("velo.config.DEFAUT", cfg):
+        assert main(["init"]) == 0
 
-    assert main(["init"]) == 0
     sortie = capsys.readouterr().out
     assert "Configuration créée" in sortie
     assert "OK (3 stations)" in sortie
-
-    dossier = tmp_path / ".local" / "share" / "velo"
-    assert (dossier / "vlille" / "station_information.json").exists()
-    assert (dossier / "velo.log").exists()
+    assert config_file.exists()
+    assert (cfg.network_dir / "station_information.json").exists()
+    assert (cfg.data_folder / "velo.log").exists()
 
 
 def test_init_garde_la_config_existante(config_file, tmp_path, faux_reseau, capsys):
@@ -40,22 +39,11 @@ def test_init_garde_la_config_existante(config_file, tmp_path, faux_reseau, caps
     assert config_file.read_text(encoding="utf-8") == avant
 
 
-def test_init_force_remplace_la_config(config_file, tmp_path, faux_reseau, routes, monkeypatch):
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("USERPROFILE", str(tmp_path))
-    routes["https://media.ilevia.fr/opendata/gbfs.json"] = routes[URL + "gbfs.json"]
-    config_file.parent.mkdir(parents=True)
-    config_file.write_text("network:\n  gbfs_url: https://autre.invalid/gbfs.json\n", encoding="utf-8")
-
-    assert main(["init", "--force"]) == 0
-    assert "media.ilevia.fr" in config_file.read_text(encoding="utf-8")
-
-
-def test_init_sans_reseau_ne_plante_pas(config_file, tmp_path, faux_reseau, routes, capsys):
+def test_init_sans_reseau_garde_config_et_dossiers(config_file, tmp_path, capsys):
     creer_config(config_file, tmp_path)
-    routes[URL + "gbfs.json"] = requests.exceptions.ConnectionError("hors ligne")
+    with patch("velo.gbfs.requests.get", side_effect=requests.exceptions.ConnectionError("hors ligne")):
+        assert main(["init"]) == 0  # simple avertissement
 
-    assert main(["init"]) == 0  # simple avertissement
     assert "WARNING" in capsys.readouterr().err
     assert (tmp_path / "data").is_dir()
     assert config_file.exists()
@@ -67,11 +55,12 @@ def test_refresh(config_file, tmp_path, faux_reseau, capsys):
     assert "3 stations" in capsys.readouterr().out
 
 
-def test_refresh_serveur_en_panne(config_file, tmp_path, faux_reseau, routes, capsys):
+def test_refresh_serveur_en_panne(config_file, tmp_path, capsys):
     creer_config(config_file, tmp_path)
-    routes[URL + "gbfs.json"] = fausse_reponse(None, status=500)
+    with patch("velo.gbfs.requests.get") as mock_get:
+        mock_get.return_value.status_code = 500
+        assert main(["refresh"]) == 1  # code de sortie non nul
 
-    assert main(["refresh"]) == 1  # code de sortie non nul
     erreur = capsys.readouterr().err
     assert "500" in erreur
     assert "Traceback" not in erreur

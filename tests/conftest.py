@@ -19,17 +19,9 @@ def lire_json(nom: str) -> dict:
         return json.load(f)
 
 
-def fausse_reponse(payload, status: int = 200) -> MagicMock:
-    """Fabrique une fausse réponse de requests.get."""
-    reponse = MagicMock()
-    reponse.status_code = status
-    reponse.json.return_value = payload
-    return reponse
-
-
 @pytest.fixture
 def routes() -> dict:
-    """Associe chaque URL au contenu que le faux serveur renverra (ou à une exception à lever)."""
+    """Pour chaque URL, le contenu que renverra le faux serveur."""
     return {
         URL + "gbfs.json": lire_json("gbfs.json"),
         URL + "station_information.json": lire_json("station_information.json"),
@@ -44,12 +36,10 @@ def faux_reseau(routes):
     """Remplace requests.get par un faux serveur : aucun vrai appel réseau pendant les tests."""
 
     def fausse_requete(url, timeout=None):
-        contenu = routes[url]
-        if isinstance(contenu, Exception):
-            raise contenu
-        if isinstance(contenu, MagicMock):
-            return contenu
-        return fausse_reponse(contenu)
+        reponse = MagicMock()
+        reponse.status_code = 200
+        reponse.json.return_value = routes[url]
+        return reponse
 
     with patch("velo.gbfs.requests.get", side_effect=fausse_requete) as mock_get:
         yield mock_get
@@ -57,20 +47,20 @@ def faux_reseau(routes):
 
 @pytest.fixture
 def cfg(tmp_path) -> NetworkConfig:
-    return NetworkConfig(name="V'Lille", gbfs_url=URL + "gbfs.json", data_folder=tmp_path / "data")
+    return NetworkConfig(gbfs_url=URL + "gbfs.json", data_folder=tmp_path / "data")
 
 
 @pytest.fixture
-def config_file(tmp_path, monkeypatch) -> Path:
-    """Chemin d'un config.yaml temporaire, utilisé à la place de ~/.config/velo/config.yaml."""
+def config_file(tmp_path):
+    """Un config.yaml temporaire, utilisé à la place de ~/.config/velo/config.yaml."""
     path = tmp_path / "config" / "config.yaml"
-    monkeypatch.setenv("VELO_CONFIG", str(path))
-    return path
+    with patch("velo.cli.default_config_path", return_value=path):
+        yield path
 
 
 @pytest.fixture(autouse=True)
 def reset_logger():
-    """Retire les handlers du logger 'velo' après chaque test (ils pointent vers des fichiers temporaires)."""
+    """Retire les handlers du logger 'velo' après chaque test."""
     yield
     logger = logging.getLogger("velo")
     for handler in logger.handlers:

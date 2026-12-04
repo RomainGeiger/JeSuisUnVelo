@@ -18,17 +18,18 @@ def setup_logging(level_name: str, log_file: Path) -> logging.Logger:
     """
     logger = logging.getLogger("velo")
     logger.setLevel(getattr(logging, level_name.upper(), logging.INFO))
-    # On vide les handlers déjà présents, sinon chaque appel ajouterait des doublons
-    logger.handlers.clear()
 
     log_file.parent.mkdir(parents=True, exist_ok=True)
 
-    file_handler = logging.FileHandler(log_file, encoding="utf-8")
-    file_handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(name)s | %(message)s"))
-    logger.addHandler(file_handler)
+    # Le fichier garde tous les messages
+    handler_fichier = logging.FileHandler(log_file, encoding="utf-8")
+    handler_fichier.setFormatter(logging.Formatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s"))
+    logger.addHandler(handler_fichier)
 
-    console_handler = logging.StreamHandler()
-    console_handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
-    logger.addHandler(console_handler)
+    # La console affiche tout sauf les erreurs : celles-ci sont déjà affichées par la commande
+    handler_console = logging.StreamHandler()
+    handler_console.addFilter(lambda record: record.levelno < logging.ERROR)
+    handler_console.setFormatter(logging.Formatter("%(levelname)s - %(message)s"))
+    logger.addHandler(handler_console)
 
     return logger

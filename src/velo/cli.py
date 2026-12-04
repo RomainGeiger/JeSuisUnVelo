@@ -21,7 +21,7 @@ def prepare() -> NetworkConfig:
 
     Chaque commande (sauf init) commence par `cfg = prepare()`.
     """
-    cfg = load_config()
+    cfg = load_config(default_config_path())
     setup_logging(cfg.logging_level, cfg.data_folder / "velo.log")
     return cfg
 
@@ -53,7 +53,6 @@ def _cmd_init(args: argparse.Namespace) -> int:
     except NetworkError as exc:
         # Pas d'échec : la config et les dossiers sont créés, on prévient juste l'utilisateur
         logger.warning("Connexion à %s impossible : %s", cfg.name, exc)
-        print("Relancez `velo refresh` quand le réseau sera disponible.")
         return 0
     print(f"Connexion à {cfg.name} : OK ({nb_stations} stations)")
     return 0
@@ -275,15 +274,6 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _report_error(message: str) -> None:
-    """Affiche une erreur à l'utilisateur (et la journalise si le logging est configuré)."""
-    if logging.getLogger("velo").handlers:
-        logger.error("%s", message)
-    else:
-        # Le logging n'est pas encore configuré (ex : config.yaml invalide)
-        print(f"ERROR: {message}", file=sys.stderr)
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     """Point d'entree principal declare dans pyproject.toml."""
     parser = build_parser()
@@ -291,13 +281,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return args.func(args)
     except VeloError as exc:
-        _report_error(str(exc))  # message clair, jamais de trace
-        return 1
-    except KeyboardInterrupt:
-        print("Interrompu.", file=sys.stderr)
-        return 130
-    except Exception as exc:
-        _report_error(f"Erreur inattendue : {exc}")
+        # Message clair, jamais de trace d'exception
+        print(f"Erreur : {exc}", file=sys.stderr)
+        if logger.hasHandlers():  # le logging n'est pas configuré si config.yaml est invalide
+            logger.error("%s", exc)
         return 1
 
 
