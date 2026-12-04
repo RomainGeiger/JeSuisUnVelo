@@ -1,11 +1,7 @@
 """Gestion persistante des stations favorites (stockage JSON hors config.yaml)."""
 
-from __future__ import annotations
-
 import json
 import logging
-from collections.abc import Collection, Iterable
-from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import UserError
@@ -44,10 +40,14 @@ def load_favorites(path: Path) -> list[str]:
             f"Le fichier des favoris a un format invalide ({path}) : "
             "une liste d'identifiants est attendue."
         )
-    return list(dict.fromkeys(data))
+    uniques: list[str] = []
+    for station_id in data:
+        if station_id not in uniques:
+            uniques.append(station_id)
+    return uniques
 
 
-def save_favorites(path: Path, favorites: Iterable[str]) -> None:
+def save_favorites(path: Path, favorites: list[str]) -> None:
     """Enregistre la liste des identifiants favoris dans `path`."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -62,7 +62,7 @@ def save_favorites(path: Path, favorites: Iterable[str]) -> None:
 
 
 def add_favorite(
-    path: Path, station_id: str, known_ids: Collection[str]
+    path: Path, station_id: str, known_ids: set[str] | list[str]
 ) -> list[str]:
     """Ajoute une station aux favoris (limite fixée à 10)."""
     station_id = station_id.strip()
@@ -97,19 +97,19 @@ def remove_favorite(path: Path, station_id: str) -> list[str]:
     return favorites
 
 
-@dataclass(frozen=True)
 class FavoriteRow:
     """Ligne associant un favori à son nom et à son état courant."""
 
-    station_id: str
-    name: str
-    status: StationStatus | None
+    def __init__(self, station_id: str, name: str, status: StationStatus | None) -> None:
+        self.station_id = station_id
+        self.name = name
+        self.status = status
 
 
 def build_favorite_rows(
-    favorites: Iterable[str],
-    stations: Iterable[Station],
-    statuses: Iterable[StationStatus],
+    favorites: list[str],
+    stations: list[Station],
+    statuses: list[StationStatus],
 ) -> list[FavoriteRow]:
     """Construit les lignes des favoris en conservant leur ordre d'enregistrement."""
     names = {station.station_id: station.name for station in stations}

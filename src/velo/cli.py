@@ -1,11 +1,8 @@
 """Analyseur de ligne de commande (`argparse`) et point d'entrée `velo`."""
 
-from __future__ import annotations
-
 import argparse
 import logging
 import sys
-from collections.abc import Sequence
 
 from .collect import cmd_collect
 from .commands import (
@@ -226,7 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     """Exécute la commande demandée et intercepte proprement les erreurs métier."""
     parser = build_parser()
     args = parser.parse_args(argv)

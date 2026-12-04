@@ -1,7 +1,5 @@
 """Client GBFS isolé : découverte dynamique des flux et lecture des données."""
 
-from __future__ import annotations
-
 import json
 import logging
 from datetime import datetime
@@ -59,11 +57,17 @@ def _to_datetime(timestamp: int) -> datetime:
 def discover_feeds(manifest: dict, lang: str = "fr") -> dict[str, str]:
     """Extrait le dictionnaire `{nom_du_flux: url}` depuis `gbfs.json`."""
     feeds_by_lang = _check_feed(manifest, "gbfs")
+    error_message = "Manifeste GBFS invalide : liste des flux introuvable."
+    if not isinstance(feeds_by_lang, dict) or not feeds_by_lang:
+        raise DataError(error_message)
+
+    feed_list = feeds_by_lang.get(lang)
+    if not feed_list:
+        feed_list = list(feeds_by_lang.values())[0]
     try:
-        feed_list = feeds_by_lang.get(lang) or next(iter(feeds_by_lang.values()))
         return {item["name"]: item["url"] for item in feed_list["feeds"]}
-    except (KeyError, TypeError, StopIteration) as exc:
-        raise DataError("Manifeste GBFS invalide : liste des flux introuvable.") from exc
+    except (KeyError, TypeError) as exc:
+        raise DataError(error_message) from exc
 
 
 def _get_feed_urls(cfg: NetworkConfig) -> dict[str, str]:
@@ -85,7 +89,7 @@ def _parse_stations(payload: dict) -> list[Station]:
         ]
     except (KeyError, TypeError, ValueError) as exc:
         raise DataError(
-            f"Flux station_information invalide : {exc!r} manquant ou incorrect."
+            f"Flux station_information invalide : {exc} manquant ou incorrect."
         ) from exc
 
 
@@ -150,7 +154,7 @@ def fetch_live_status(cfg: NetworkConfig) -> StatusSnapshot:
         ]
     except (KeyError, TypeError, ValueError) as exc:
         raise DataError(
-            f"Flux station_status invalide : {exc!r} manquant ou incorrect."
+            f"Flux station_status invalide : {exc} manquant ou incorrect."
         ) from exc
 
     return StatusSnapshot(last_updated=last_updated, statuses=statuses)

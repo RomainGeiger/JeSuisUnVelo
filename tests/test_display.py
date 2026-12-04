@@ -1,10 +1,10 @@
 """Tests de velo.display : on capture le texte affiché par Rich."""
 
-from __future__ import annotations
-
 from datetime import datetime
 
-from rich.console import Console, RenderableType
+from rich.console import Console, Group
+from rich.table import Table
+from rich.text import Text
 
 from velo.display import (
     render_alerts,
@@ -20,7 +20,7 @@ from velo.realtime import Alerts, NetworkSummary, compute_alerts
 NOW = datetime(2026, 11, 16, 12, 5)
 
 
-def to_text(renderable: RenderableType, width: int = 120) -> str:
+def to_text(renderable: Group | Table | Text, width: int = 120) -> str:
     console = Console(record=True, width=width, color_system=None)
     console.print(renderable)
     return console.export_text()

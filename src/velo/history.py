@@ -1,9 +1,6 @@
 """Découpage des relevés en périodes continues et commande `velo history`."""
 
-from __future__ import annotations
-
 import argparse
-from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -17,14 +14,14 @@ from .storage import read_snapshots
 GAP_FACTOR = 3
 
 
-@dataclass
 class Period:
     """Suite de relevés consécutifs sans interruption."""
 
-    number: int
-    start: datetime
-    end: datetime
-    count: int = 1
+    def __init__(self, number: int, start: datetime, end: datetime, count: int = 1) -> None:
+        self.number = number
+        self.start = start
+        self.end = end
+        self.count = count
 
     @property
     def duration(self) -> timedelta:
