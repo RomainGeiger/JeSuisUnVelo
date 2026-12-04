@@ -29,6 +29,7 @@ from .display import (
     render_stations,
     render_status,
 )
+from .errors import ConfigError, DataError, NetworkError
 from .favorites import (
     FavoritesError,
     add_favorite,
@@ -37,10 +38,9 @@ from .favorites import (
     load_favorites,
     remove_favorite,
 )
-from .models import NetworkConfig, Station
+from .models import NetworkConfig, Station, StatusSnapshot
 from .realtime import (
     InvalidPatternError,
-    NetworkSnapshot,
     compute_alerts,
     compute_network_summary,
     list_stations,
@@ -63,48 +63,59 @@ class BackendUnavailableError(CommandError):
 class Backend:
     """Services fournis par les autres modules du projet.
 
-    Interface attendue (noms provisoires, à ajuster avec l'équipe) :
-
     - `load_config()` : lit `config.yaml` et retourne un `NetworkConfig`.
     - `load_stations(config)` : lit `station_information.json` (fichier local
       créé par `velo refresh`) et retourne la liste des `Station`.
     - `fetch_snapshot(config)` : télécharge `station_status` et retourne un
-      `NetworkSnapshot`.
+      `StatusSnapshot` (date du flux et états des stations).
     - `static_files(config)` : chemins des fichiers statiques locaux dont on
       vérifie l'ancienneté.
     """
 
     load_config: Callable[[], NetworkConfig]
     load_stations: Callable[[NetworkConfig], list[Station]]
-    fetch_snapshot: Callable[[NetworkConfig], NetworkSnapshot]
+    fetch_snapshot: Callable[[NetworkConfig], StatusSnapshot]
     static_files: Callable[[NetworkConfig], list[Path]]
 
 
 def default_backend() -> Backend:
     """Construit le `Backend` à partir de `velo.config` et `velo.gbfs`.
 
-    Noms attendus : `velo.config.load_config`, `velo.gbfs.load_stations`,
-    `velo.gbfs.fetch_snapshot` et `velo.gbfs.static_files`.
+    Les modules sont importés ici, au moment de l'exécution d'une commande, pour
+    qu'un problème d'installation (par exemple `requests` absent) donne un message
+    clair au lieu de bloquer tout l'outil.
     """
     try:
         config_module = importlib.import_module(".config", package=__package__)
         gbfs_module = importlib.import_module(".gbfs", package=__package__)
-        return Backend(
-            load_config=config_module.load_config,
-            load_stations=gbfs_module.load_stations,
-            fetch_snapshot=gbfs_module.fetch_snapshot,
-            static_files=gbfs_module.static_files,
-        )
-    except (ImportError, AttributeError) as exc:
+    except ImportError as exc:
         raise BackendUnavailableError(
-            f"La configuration ou la lecture GBFS n'est pas encore disponible ({exc})."
+            f"La configuration ou la lecture GBFS est indisponible ({exc})."
         ) from exc
+
+    def load_config() -> NetworkConfig:
+        return config_module.load_config(config_module.default_config_path())
+
+    def static_files(config: NetworkConfig) -> list[Path]:
+        return [
+            config.network_dir / f"{name}.json" for name in gbfs_module.STATIC_FEEDS
+        ]
+
+    return Backend(
+        load_config=load_config,
+        load_stations=gbfs_module.load_cached_stations,
+        fetch_snapshot=gbfs_module.fetch_live_status,
+        static_files=static_files,
+    )
 
 
 _USER_ERRORS = (
     CommandError,
     FavoritesError,
     InvalidPatternError,
+    ConfigError,
+    DataError,
+    NetworkError,
 )
 
 Handler = Callable[[argparse.Namespace, Backend], int]

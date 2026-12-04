@@ -12,8 +12,8 @@ import pytest
 from velo import commands
 from velo.cli import build_parser
 from velo.commands import Backend
-from velo.models import NetworkConfig, Station, StationStatus
-from velo.realtime import NetworkSnapshot
+from velo.errors import NetworkError
+from velo.models import NetworkConfig, Station, StationStatus, StatusSnapshot
 
 NOW = datetime(2026, 11, 16, 12, 5)
 
@@ -56,7 +56,7 @@ def backend(config: NetworkConfig, static_file: Path) -> Backend:
     return Backend(
         load_config=lambda: config,
         load_stations=lambda _config: list(STATIONS),
-        fetch_snapshot=lambda _config: NetworkSnapshot(NOW, list(STATUSES)),
+        fetch_snapshot=lambda _config: StatusSnapshot(NOW, list(STATUSES)),
         static_files=lambda _config: [static_file],
     )
 
@@ -183,7 +183,7 @@ def test_favorites_eleventh_is_refused(
     big = Backend(
         load_config=lambda: config,
         load_stations=lambda _config: many,
-        fetch_snapshot=lambda _config: NetworkSnapshot(NOW, []),
+        fetch_snapshot=lambda _config: StatusSnapshot(NOW, []),
         static_files=lambda _config: [static_file],
     )
     for i in range(1, 11):
@@ -232,3 +232,21 @@ def test_missing_backend_gives_clear_error(monkeypatch, capsys) -> None:
     args = build_parser().parse_args(["status"])
     assert args.func(args) == 1
     assert "module absent" in capsys.readouterr().err
+
+
+def test_network_error_gives_clear_message(
+    config: NetworkConfig, static_file: Path, capsys
+) -> None:
+    def offline(_config: NetworkConfig) -> StatusSnapshot:
+        raise NetworkError("Réseau indisponible (https://exemple.test)")
+
+    broken = Backend(
+        load_config=lambda: config,
+        load_stations=lambda _config: list(STATIONS),
+        fetch_snapshot=offline,
+        static_files=lambda _config: [static_file],
+    )
+    assert run(["status"], broken) == 1
+    err = capsys.readouterr().err
+    assert "Réseau indisponible" in err
+    assert "Traceback" not in err

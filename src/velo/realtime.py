@@ -21,18 +21,6 @@ class InvalidPatternError(ValueError):
     """Levée quand l'expression régulière saisie par l'utilisateur est invalide."""
 
 
-@dataclass(frozen=True)
-class NetworkSnapshot:
-    """État temps réel du réseau : date du flux `station_status` et statuts.
-
-    `last_updated` est la date de mise à jour du flux GBFS (pas celle du
-    téléchargement) : c'est elle qu'affichent `status` et `alerts`.
-    """
-
-    last_updated: datetime
-    statuses: list[StationStatus]
-
-
 # ---------------------------------------------------------------------------
 # Résumé du réseau (velo status)
 # ---------------------------------------------------------------------------
