@@ -40,7 +40,8 @@ Ordre de priorité sur toutes les commandes : **option CLI > `config.yaml` > val
 - `velo alerts [--low-bikes N] [--low-docks N]` : classe les stations hors service, presque vides ou presque pleines.
 - `velo collect [--interval S] [--duration D | --until "AAAA-MM-JJ HH:MM" | --once]` : enregistre périodiquement les relevés dans `history/AAAA-MM-JJ.csv`.
 - `velo history [--from AAAA-MM-JJ] [--to AAAA-MM-JJ]` : reconstitue et affiche les périodes collectées.
-- `velo dashboard` et `velo query --metric ...` : en cours d'intégration (Membre 4).
+- `velo dashboard [--refresh S]` : tableau de bord temps réel en plein écran avec état global, favoris (delta depuis l'ouverture), alertes et compte à rebours.
+- `velo query --metric METRIQUE [...] [filtres] [--by station|hour|weekday|day] [--top N]` : analyse statistique de l'historique CSV.
 
 ## Choix de conception
 
@@ -55,3 +56,14 @@ La recherche utilise `re.search` (correspondance partielle) avec `re.IGNORECASE`
 
 ### Détection des périodes (`velo history`)
 Deux relevés consécutifs appartiennent à la même période tant que leur écart reste strictement inférieur à `3 × collect.interval_seconds`. Ce seuil tolère jusqu'à deux relevés manqués (coupure réseau ponctuelle ou `last_updated` inchangé côté serveur) tout en séparant nettement deux sessions de collecte distinctes, y compris à cheval sur minuit.
+
+### Requêtes statistiques et données manquantes (`velo query`)
+- **Métriques disponibles** (`--metric`, une ou plusieurs) : `avg_bikes` (vélos moyens), `avg_docks` (places moyennes), `empty_rate` (% de relevés où la station en service est vide), `full_rate` (% où elle est pleine).
+- **Filtres combinables** :
+  - `--date AAAA-MM-JJ` ou `--from AAAA-MM-JJ --to AAAA-MM-JJ` : filtre par date ou intervalle de dates.
+  - `--period N [N ...]` : restreint aux périodes numérotées vues dans `velo history`.
+  - `--days weekdays | weekend | lun,mer,...` : filtre par jours de la semaine (`0..6`, noms français ou anglais).
+  - `--hours 7-9` : plage horaire (`début <= heure < fin`).
+  - `--station ID` : filtre sur une station précise.
+- **Regroupement et classement** : `--by station | hour | weekday | day` regroupe les résultats ; `--top N` trie par ordre décroissant sur la première métrique demandée et garde les `N` premiers groupes.
+- **Données manquantes** : les relevés absents ne sont jamais estimés ni comblés. Le nombre exact de relevés utilisés est toujours affiché, et un avertissement apparaît si la plage sélectionnée contient une interruption. Si aucun relevé ne correspond, la commande échoue en affichant les périodes disponibles.

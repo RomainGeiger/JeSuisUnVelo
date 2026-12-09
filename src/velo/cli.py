@@ -13,16 +13,12 @@ from .commands import (
     cmd_station,
     cmd_status,
 )
+from .dashboard import cmd_dashboard
 from .errors import VeloError
 from .history import cmd_history
+from .query import cmd_query
 
 logger = logging.getLogger("velo.cli")
-
-
-def _not_implemented_handler(args: argparse.Namespace) -> int:
-    """Gestionnaire d'attente pour les commandes du Membre 4."""
-    print(f"Commande '{args.command}' pas encore implémentée.")
-    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -128,7 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="SECONDES",
         help="Intervalle de mise à jour en secondes (minimum 60).",
     )
-    p_dash.set_defaults(func=_not_implemented_handler)
+    p_dash.set_defaults(func=cmd_dashboard)
 
     p_collect = subparsers.add_parser(
         "collect",
@@ -218,7 +214,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="N'affiche que les N premiers résultats.",
     )
-    p_query.set_defaults(func=_not_implemented_handler)
+    p_query.set_defaults(func=cmd_query)
 
     return parser
 
