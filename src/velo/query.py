@@ -1,9 +1,7 @@
 """Moteur de requêtes statistiques sur l'historique CSV (`velo query`)."""
 
 import argparse
-from collections import defaultdict
-from datetime import date
-from statistics import mean
+from datetime import date, datetime, time
 
 from rich.console import Console
 from rich.table import Table
@@ -80,6 +78,13 @@ GROUP_HEADERS = {
 }
 
 
+class QueryRow:
+    def __init__(self, sort_key, label: str, metrics: dict[str, float | int]) -> None:
+        self.sort_key = sort_key
+        self.label = label
+        self.metrics = metrics
+
+
 def parse_date_arg(text: str | None, option: str) -> date | None:
     """Convertit une option de date ISO ou lève `UserError`."""
     if text is None:
@@ -90,6 +95,22 @@ def parse_date_arg(text: str | None, option: str) -> date | None:
         raise UserError(
             f"Date invalide pour {option} : « {text} » (format attendu : AAAA-MM-JJ)."
         ) from exc
+
+
+def _parse_date_bound(text: str | None, option: str, default_time: time) -> datetime | None:
+    if text is None:
+        return None
+    try:
+        if " " not in text and "T" not in text:
+            return datetime.combine(date.fromisoformat(text), default_time)
+        moment = datetime.fromisoformat(text)
+        if moment.tzinfo is None:
+            return moment
+    except ValueError as exc:
+        raise UserError(
+            f"Date invalide pour {option} : « {text} » (attendu : AAAA-MM-JJ ou AAAA-MM-JJ HH:MM)."
+        ) from exc
+    raise UserError(f"Indiquez une heure locale sans fuseau pour {option} : « {text} ».")
 
 
 def parse_days_arg(text: str | None) -> set[int] | None:
@@ -141,12 +162,19 @@ def format_available_periods(periods: list[Period]) -> str:
     return "\n".join(lines)
 
 
+def _in_periods(ts: datetime, periods: list[Period]) -> bool:
+    for period in periods:
+        if period.start <= ts <= period.end:
+            return True
+    return False
+
+
 def filter_rows(
     rows: list[StationStatus],
     periods: list[Period],
     target_date: date | None = None,
-    date_from: date | None = None,
-    date_to: date | None = None,
+    date_from: date | datetime | None = None,
+    date_to: date | datetime | None = None,
     period_nums: list[int] | None = None,
     allowed_days: set[int] | None = None,
     hour_range: tuple[int, int] | None = None,
@@ -157,6 +185,11 @@ def filter_rows(
     if period_nums is not None:
         wanted = set(period_nums)
         selected_periods = [p for p in periods if p.number in wanted]
+
+    if date_from is not None and not isinstance(date_from, datetime):
+        date_from = datetime.combine(date_from, time.min)
+    if date_to is not None and not isinstance(date_to, datetime):
+        date_to = datetime.combine(date_to, time.max)
 
     clean_station = station_id.strip() if station_id else None
     result: list[StationStatus] = []
@@ -169,13 +202,13 @@ def filter_rows(
         row_date = row.timestamp.date()
         if target_date is not None and row_date != target_date:
             continue
-        if date_from is not None and row_date < date_from:
+        local_time = row.timestamp.replace(tzinfo=None)
+        if date_from is not None and local_time < date_from:
             continue
-        if date_to is not None and row_date > date_to:
+        if date_to is not None and local_time > date_to:
             continue
-        if selected_periods is not None:
-            if not any(p.start <= row.timestamp <= p.end for p in selected_periods):
-                continue
+        if selected_periods is not None and not _in_periods(row.timestamp, selected_periods):
+            continue
         if allowed_days is not None and row.timestamp.weekday() not in allowed_days:
             continue
         if hour_range is not None:
@@ -198,13 +231,15 @@ def has_interruption(
     if len(timestamps) < 2:
         return False
 
-    touched_periods = {
-        p.number
-        for p in periods
-        if any(p.start <= ts <= p.end for ts in timestamps)
-    }
-    if len(touched_periods) > 1:
-        return True
+    touched_periods: set[int] = set()
+    for period in periods:
+        current_period = [period]
+        for ts in timestamps:
+            if _in_periods(ts, current_period):
+                touched_periods.add(period.number)
+                if len(touched_periods) > 1:
+                    return True
+                break
 
     for i in range(1, len(timestamps)):
         prev_ts = timestamps[i - 1]
@@ -221,8 +256,8 @@ def compute_metrics(rows: list[StationStatus]) -> dict[str, float | int]:
     n = len(rows)
     return {
         "count": n,
-        "avg_bikes": mean(r.bikes for r in rows),
-        "avg_docks": mean(r.docks for r in rows),
+        "avg_bikes": sum(r.bikes for r in rows) / n,
+        "avg_docks": sum(r.docks for r in rows) / n,
         "empty_rate": sum(1 for r in rows if r.is_empty()) / n * 100,
         "full_rate": sum(1 for r in rows if r.is_full()) / n * 100,
     }
@@ -230,7 +265,7 @@ def compute_metrics(rows: list[StationStatus]) -> dict[str, float | int]:
 
 def _group_key_and_label(
     row: StationStatus, by: str | None, station_names: dict[str, str]
-) -> tuple[object, str]:
+) -> tuple[int | date | tuple[int, int, str], str]:
     if by == "station":
         name = station_names.get(row.station_id)
         label = f"{row.station_id} {name}" if name else row.station_id
@@ -253,31 +288,26 @@ def aggregate_rows(
     by: str | None = None,
     top: int | None = None,
     station_names: dict[str, str] | None = None,
-) -> list[dict[str, object]]:
+) -> list[QueryRow]:
     """Regroupe les relevés, calcule les métriques et applique le tri `--top`."""
     names = station_names or {}
-    groups: dict[tuple[object, str], list[StationStatus]] = defaultdict(list)
+    groups = {}
     for row in rows:
         key = _group_key_and_label(row, by, names)
+        if key not in groups:
+            groups[key] = []
         groups[key].append(row)
 
-    results: list[dict[str, object]] = []
+    results: list[QueryRow] = []
     for (sort_key, label), group_rows in groups.items():
-        values = compute_metrics(group_rows)
-        results.append(
-            {
-                "sort_key": sort_key,
-                "label": label,
-                "metrics": values,
-            }
-        )
+        results.append(QueryRow(sort_key, label, compute_metrics(group_rows)))
 
     if top is not None:
         first_metric = metrics[0]
-        results.sort(key=lambda item: item["metrics"][first_metric], reverse=True)
+        results.sort(key=lambda item: item.metrics[first_metric], reverse=True)
         results = results[:top]
     else:
-        results.sort(key=lambda item: item["sort_key"])
+        results.sort(key=lambda item: item.sort_key)
 
     return results
 
@@ -289,7 +319,7 @@ def _format_metric(name: str, value: float) -> str:
 
 
 def render_query_table(
-    results: list[dict[str, object]],
+    results: list[QueryRow],
     metrics: list[str],
     by: str | None,
 ) -> Table:
@@ -301,8 +331,8 @@ def render_query_table(
         table.add_column(METRIC_LABELS[metric], justify="right")
 
     for item in results:
-        values = item["metrics"]
-        row_cells = [str(item["label"]), str(values["count"])]
+        values = item.metrics
+        row_cells = [item.label, str(values["count"])]
         for metric in metrics:
             row_cells.append(_format_metric(metric, values[metric]))
         table.add_row(*row_cells)
@@ -321,8 +351,8 @@ def run_query(args: argparse.Namespace, console: Console | None = None) -> int:
     """Exécute l'analyse statistique complète et affiche le résultat."""
     cfg = prepare()
     target_date = parse_date_arg(args.date, "--date")
-    date_from = parse_date_arg(args.date_from, "--from")
-    date_to = parse_date_arg(args.date_to, "--to")
+    date_from = _parse_date_bound(args.date_from, "--from", time.min)
+    date_to = _parse_date_bound(args.date_to, "--to", time.max)
     if date_from and date_to and date_from > date_to:
         raise UserError("La date --from doit précéder ou égaler --to.")
 
@@ -366,7 +396,8 @@ def run_query(args: argparse.Namespace, console: Console | None = None) -> int:
     )
 
     out = console or Console()
-    out.print(f"Analyse {cfg.name} : {len(filtered)} relevé(s) utilisé(s)")
+    snapshot_count = len({row.timestamp for row in filtered})
+    out.print(f"Analyse {cfg.name} : {snapshot_count} relevé(s) utilisé(s)")
     if has_interruption(
         filtered,
         periods,

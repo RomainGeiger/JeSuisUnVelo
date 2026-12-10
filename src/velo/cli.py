@@ -195,8 +195,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Métriques à calculer (avg_bikes, avg_docks, empty_rate, full_rate).",
     )
     p_query.add_argument("--date", type=str, default=None, metavar="AAAA-MM-JJ")
-    p_query.add_argument("--from", dest="date_from", type=str, default=None)
-    p_query.add_argument("--to", dest="date_to", type=str, default=None)
+    p_query.add_argument("--from", dest="date_from", type=str, default=None, metavar="AAAA-MM-JJ[THH:MM]")
+    p_query.add_argument("--to", dest="date_to", type=str, default=None, metavar="AAAA-MM-JJ[THH:MM]")
     p_query.add_argument("--period", type=int, nargs="+", default=None, metavar="N")
     p_query.add_argument("--days", type=str, default=None)
     p_query.add_argument("--hours", type=str, default=None)

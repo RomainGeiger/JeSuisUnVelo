@@ -97,6 +97,30 @@ def test_query_sans_interruption_pas_davertissement(
     assert "interruption" not in out.lower()
 
 
+@pytest.mark.parametrize(
+    ("start", "end", "count", "average"),
+    [
+        ("2026-11-18 08:30", "2026-11-18 09:30", 2, "4.00"),
+        ("2026-11-18T08:30", "2026-11-18T09:30", 2, "4.00"),
+        ("2026-11-18", "2026-11-18", 4, "6.00"),
+    ],
+)
+def test_query_intervalle_et_compte_des_releves(
+    config_file: Path, tmp_path: Path, capsys, start: str, end: str, count: int, average: str
+) -> None:
+    history_dir = write_test_config(config_file, tmp_path)
+    for hour, minute, second, bikes in [(0, 0, 0, 8), (8, 30, 0, 2), (9, 30, 0, 4), (23, 59, 59, 6)]:
+        dt = datetime(2026, 11, 18, hour, minute, second).astimezone()
+        append_snapshot(
+            history_dir, dt, [make_status("1", bikes, 10, dt), make_status("2", bikes + 2, 10, dt)]
+        )
+
+    assert main(["query", "--metric", "avg_bikes", "--from", start, "--to", end]) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines()[0].endswith(f" {count} relevé(s) utilisé(s)")
+    assert average in out
+
+
 def test_query_selection_vide_affiche_periodes(
     config_file: Path, tmp_path: Path, capsys
 ) -> None:
@@ -173,11 +197,10 @@ def test_dashboard_deltas_erreur_reseau_et_ctrl_c(tmp_path: Path) -> None:
     snap1 = StatusSnapshot(t1, [make_status("1", 7, 8, t1), make_status("2", 0, 12, t1)])
 
     events = [snap0, snap1, NetworkError("timeout")]
-    idx = [0]
+    pending = list(events)
 
     def fake_fetch() -> StatusSnapshot:
-        item = events[idx[0]]
-        idx[0] += 1
+        item = pending.pop(0)
         if isinstance(item, Exception):
             raise item
         return item
@@ -204,7 +227,7 @@ def test_dashboard_deltas_erreur_reseau_et_ctrl_c(tmp_path: Path) -> None:
     def interrupt_sleep(_s: float) -> None:
         raise KeyboardInterrupt
 
-    idx[0] = 0
+    pending = list(events)
     assert (
         run_dashboard(
             cfg=cfg,

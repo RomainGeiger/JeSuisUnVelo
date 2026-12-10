@@ -60,7 +60,8 @@ Deux relevés consécutifs appartiennent à la même période tant que leur éca
 ### Requêtes statistiques et données manquantes (`velo query`)
 - **Métriques disponibles** (`--metric`, une ou plusieurs) : `avg_bikes` (vélos moyens), `avg_docks` (places moyennes), `empty_rate` (% de relevés où la station en service est vide), `full_rate` (% où elle est pleine).
 - **Filtres combinables** :
-  - `--date AAAA-MM-JJ` ou `--from AAAA-MM-JJ --to AAAA-MM-JJ` : filtre par date ou intervalle de dates.
+  - `--date AAAA-MM-JJ` filtre sur un jour. `--from` et `--to` délimitent un intervalle inclusif.
+    Une date seule inclut la journée entière. Pour préciser une heure locale, utilisez `AAAA-MM-JJTHH:MM` ou `"AAAA-MM-JJ HH:MM"`.
   - `--period N [N ...]` : restreint aux périodes numérotées vues dans `velo history`.
   - `--days weekdays | weekend | lun,mer,...` : filtre par jours de la semaine (`0..6`, noms français ou anglais).
   - `--hours 7-9` : plage horaire (`début <= heure < fin`).
