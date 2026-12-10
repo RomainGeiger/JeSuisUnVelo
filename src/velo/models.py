@@ -9,8 +9,8 @@ class NetworkConfig:
 
     def __init__(
         self,
+        gbfs_url: str,
         name: str = "V'Lille",
-        gbfs_url: str = "https://media.ilevia.fr/opendata/gbfs.json",
         data_folder: Path | None = None,
         refresh_max_age_days: int = 7,
         collect_interval_seconds: int = 120,

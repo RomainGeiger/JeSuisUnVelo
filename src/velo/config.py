@@ -10,7 +10,8 @@ from .errors import ConfigError
 from .logger import setup_logging
 from .models import NetworkConfig
 
-DEFAUT = NetworkConfig()
+INIT_GBFS_URL = "https://media.ilevia.fr/opendata/gbfs.json"
+DEFAUT = NetworkConfig(gbfs_url=INIT_GBFS_URL)
 
 
 class NetworkSection(BaseModel):
